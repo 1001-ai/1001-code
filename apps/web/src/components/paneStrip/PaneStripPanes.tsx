@@ -64,7 +64,13 @@ function PaneStripPanes(
     threadKey,
     surfaces: props.surfaces,
     titleOf: (surface) => surfaceTitle(surface, props.previewSessions, props.terminalLabelsById),
-    onMove: props.onMoveSurface,
+    onMove:
+      props.onMoveSurfaces === undefined
+        ? undefined
+        : (surfaceId, toIndex) => {
+            const target = props.surfaces[toIndex];
+            if (target) props.onMoveSurfaces?.([surfaceId], target.id);
+          },
     onClose: props.onCloseSurface,
   });
 

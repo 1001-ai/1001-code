@@ -480,7 +480,6 @@ it.effect("locks an Inbox thread end-to-end through AntigravityAdapterV2", () =>
       makeRuntime: (input) =>
         makeAntigravityAcpRuntime({
           ...input,
-          runtimeVersion: "1.4.5",
           childProcessSpawner,
           spawn: {
             command: process.execPath,

@@ -33,8 +33,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("fork build defau
       name: "an endpoint and key are named too",
       env: {
         T3CODE_TELEMETRY_ENABLED: true,
-        T3CODE_POSTHOG_HOST: "http://localhost",
-        T3CODE_POSTHOG_KEY: "phc_test_key",
+        T3CODE_TELEMETRY_HOST: "http://localhost",
+        T3CODE_TELEMETRY_KEY: "phc_test_key",
       },
       sent: 1,
     },
