@@ -4819,8 +4819,6 @@
   "246274846dd07daa": "Wczytaj wcześniejsze tury, a potem kliknij cytat, aby spróbować ponownie. Zapisany cytat jest bez zmian.",
   "d9649e703b414b67": "Cytowana odpowiedź jest niedostępna",
   "b6d2a7ac2a8eac1e": "Mogła zostać usunięta. Zaznaczony tekst jest nadal zapisany w Twoim cytacie.",
-  "be69a90d3d68d0d6": "Cytat nie odnosi się do odpowiedzi asystenta",
-  "fc7d59b60c3b7d46": "Zaznaczony tekst jest nadal zapisany w Twoim cytacie.",
   "8520b1297f0efd9b": "Kompaktuje automatycznie przy około {tokens} tokenów.",
   "e4b9b6e99d9b6da1": "Kontekst kompaktuje się automatycznie, gdy trzeba.",
   "57e30468577bb989": "Oczekiwanie na serwer, zanim będzie można wysłać załączniki plików",
@@ -13169,5 +13167,13 @@
   "236911500e5aff7c": "Agenci ciągle czekają, aż system zwolni pamięć.",
   "81aafe06d7fede9a": "Miejsce, w którym T3 Code trzyma dane i worktree",
   "9429f8ff8866edac": "CPU",
-  "79a21371b8db96da": "Praca czeka na wolny procesor lub na dysk, więc agenci działają wolno."
+  "79a21371b8db96da": "Praca czeka na wolny procesor lub na dysk, więc agenci działają wolno.",
+  "61d9d1be49279af0": "Pytania: Otwórz",
+  "5b513dd06e1a15d6": "Lampa: Przełącz",
+  "2a8f1391ec15fb90": "Pasek paneli: Fokus w lewo",
+  "2198af8f2d6d2aef": "Pasek paneli: Fokus w prawo",
+  "52eaef30f69fc9b8": "Pasek paneli: Fokus na wątek",
+  "238f791055b23117": "Pasek paneli: Następna szerokość",
+  "10e8eeb76cc4389d": "Pasek paneli: Poprzednia szerokość",
+  "655a73ffb1607680": "Czat: Cytuj zaznaczenie"
 }

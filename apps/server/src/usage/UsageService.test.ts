@@ -4542,7 +4542,7 @@ describe("UsageService", () => {
           layerService({
             prefix: "usage-service-read-account-records",
             home,
-            settings,
+            settings: withDefaultInstances(settings, "cursor"),
             platform: "darwin",
             environment: { CURSOR_API_KEY: "environment-key" },
           }),

@@ -10,6 +10,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it } from "vite-plus/test";
 
 import { PrimaryConnectionTarget } from "../connection/model.ts";
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import { v2Now, v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { createEnvironmentThreadShellAtoms } from "./threadShell.ts";
 
@@ -36,6 +37,9 @@ it("keeps the voice agent's thread out of every list a side chat shows in", () =
       kind: "command" as const,
     },
   };
+  const connectionPhaseAtom = Atom.family((_environmentId: EnvironmentId) =>
+    Atom.make<EnvironmentConnectionPhase>("connected"),
+  );
   const snapshotAtom = Atom.family((_environmentId: EnvironmentId) =>
     Atom.make<OrchestrationV2ShellSnapshot | null>({
       ...v2ShellSnapshot,
@@ -61,6 +65,7 @@ it("keeps the voice agent's thread out of every list a side chat shows in", () =
         ],
       ]),
     }),
+    connectionPhaseAtom,
     snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });

@@ -1106,6 +1106,7 @@ function UserTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "message" 
                   listRef={ctx.listRef}
                 >
                   <CollapsibleUserMessageBody
+                    messageId={row.message.id}
                     text={resolvedContext.text}
                     renderContextReference={renderContextReference}
                     skills={ctx.skills}
@@ -1222,15 +1223,18 @@ const COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM = 1.75;
 const COLLAPSED_USER_MESSAGE_FADE_MASK = `linear-gradient(to bottom, black calc(100% - ${COLLAPSED_USER_MESSAGE_FADE_HEIGHT_REM}rem), transparent)`;
 
 const CollapsibleUserMessageBody = memo(function CollapsibleUserMessageBody(props: {
+  messageId: MessageId;
   text: string;
   renderContextReference: (reference: ChatMarkdownContextReference) => ReactNode;
   skills: ReadonlyArray<ServerProviderSkill>;
   markdownCwd: string | undefined;
   collapsible?: boolean;
 }) {
+  const ctx = use(TimelineRowCtx);
   const [expanded, setExpanded] = useState(false);
   const revealForFind = () => setExpanded(true);
   const revealRef = findRevealRef(revealForFind);
+  useUnfoldForBackReference(ctx.citationRequest, props.messageId, revealForFind);
   const hasVisibleBody = props.text.trim().length > 0;
   const { ref: contentRef, tallEnough: canCollapse } = useTallEnoughToFold(
     props.collapsible !== false && hasVisibleBody,

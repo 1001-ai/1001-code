@@ -550,6 +550,17 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "preview.find": msg("Preview: Find on Page"),
 };
 
+const FORK_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
+  "questions.open": msg("Questions: Open"),
+  "lamp.toggle": msg("Lamp: Toggle"),
+  "paneStrip.focusLeft": msg("Pane Strip: Focus Left"),
+  "paneStrip.focusRight": msg("Pane Strip: Focus Right"),
+  "paneStrip.focusThread": msg("Pane Strip: Focus Thread"),
+  "paneStrip.widthNext": msg("Pane Strip: Width Next"),
+  "paneStrip.widthPrevious": msg("Pane Strip: Width Previous"),
+  "chat.citeSelection": msg("Chat: Cite Selection"),
+};
+
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {
   const label = COMMAND_LABELS[command];
   if (label) return resolve(label);
@@ -557,6 +568,8 @@ export function commandLabel(command: KeybindingCommand, resolve: MessageResolve
   if (usageLabel) return resolve(usageLabel);
   const lateLabel = LATE_COMMAND_LABELS[command];
   if (lateLabel) return resolve(lateLabel);
+  const forkLabel = FORK_COMMAND_LABELS[command];
+  if (forkLabel) return resolve(forkLabel);
   const raw = String(command);
   if (raw.startsWith("thread.jump.")) {
     return resolve(msg("Thread: Jump: {n}", { n: raw.slice("thread.jump.".length) }));

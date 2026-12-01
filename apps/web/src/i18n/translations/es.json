@@ -13155,5 +13155,13 @@
   "236911500e5aff7c": "Los agentes esperan una y otra vez mientras el sistema libera memoria.",
   "81aafe06d7fede9a": "Donde T3 Code guarda sus datos y worktrees",
   "9429f8ff8866edac": "CPU",
-  "79a21371b8db96da": "El trabajo espera una CPU libre o el disco, así que los agentes van lentos."
+  "79a21371b8db96da": "El trabajo espera una CPU libre o el disco, así que los agentes van lentos.",
+  "61d9d1be49279af0": "Preguntas: Abrir",
+  "5b513dd06e1a15d6": "Lámpara: Alternar",
+  "2a8f1391ec15fb90": "Franja de paneles: Enfocar a la izquierda",
+  "2198af8f2d6d2aef": "Franja de paneles: Enfocar a la derecha",
+  "52eaef30f69fc9b8": "Franja de paneles: Enfocar hilo",
+  "238f791055b23117": "Franja de paneles: Ancho siguiente",
+  "10e8eeb76cc4389d": "Franja de paneles: Ancho anterior",
+  "655a73ffb1607680": "Chat: Citar selección"
 }
