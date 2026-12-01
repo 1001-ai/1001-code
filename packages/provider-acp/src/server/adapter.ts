@@ -9522,19 +9522,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 detail: `ACP driver cannot load or resume session ${sessionId}`,
               });
             }
-            if (needsRestart) {
-              yield* quarantineNativeTransportAtGeneration(
-                yield* Ref.get(runtimeCallbackGeneration),
-              );
-              yield* advanceRuntimeCallbackGeneration;
-              yield* Ref.set(snapshot, emptySnapshotState());
-              prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
-              const candidate = yield* startAcpRuntime(threadId, sessionId, candidatePolicy);
-              latestRuntimePolicy = candidatePolicy;
-              yield* commitReplacementSession(threadId, candidate, { clearSnapshot: false });
-              yield* Ref.set(loadingSessionId, null);
-              return candidate;
-            }
             const guardActiveWork =
               currentSession === sessionId && !workspaceChanged
                 ? undefined
@@ -9560,6 +9547,57 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       }
                     }),
                   );
+            // Same-session workspace restarts reuse the session's slot directory, so tear down
+            // the live runtime first instead of overlapping two processes on the same slot.
+            if (needsRestart || currentSession === sessionId) {
+              if (!needsRestart) {
+                yield* runtimeCallbackPermit.withPermit(
+                  Effect.uninterruptible(
+                    Effect.gen(function* () {
+                      yield* awaitAdmittedNativeResponses;
+                      if (guardActiveWork !== undefined) {
+                        yield* guardActiveWork;
+                      }
+                      yield* quarantineNativeTransportAtGeneration(
+                        yield* Ref.get(runtimeCallbackGeneration),
+                      );
+                      yield* advanceRuntimeCallbackGeneration;
+                      yield* cancelPendingRuntimeRequests();
+                      const previousScope = runtimeScope;
+                      runtimeScope = undefined;
+                      runtimeMcpBridge = undefined;
+                      snapshotLoadedForSessionId = null;
+                      yield* Ref.set(runtimeRestartRequired, true);
+                      if (previousScope !== undefined) {
+                        yield* Scope.close(previousScope, Exit.void).pipe(
+                          Effect.catchCause((cause) =>
+                            Effect.logError(
+                              "failed to close ACP runtime before workspace restart",
+                              {
+                                driver,
+                                cause,
+                              },
+                            ),
+                          ),
+                        );
+                      }
+                    }),
+                  ),
+                );
+              } else {
+                yield* quarantineNativeTransportAtGeneration(
+                  yield* Ref.get(runtimeCallbackGeneration),
+                );
+                yield* advanceRuntimeCallbackGeneration;
+              }
+              yield* Ref.set(snapshot, emptySnapshotState());
+              prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
+              const candidate = yield* startAcpRuntime(threadId, sessionId, candidatePolicy);
+              latestRuntimePolicy = candidatePolicy;
+              yield* commitReplacementSession(threadId, candidate, { clearSnapshot: false });
+              yield* Ref.set(loadingSessionId, null);
+              return candidate;
+            }
             prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
             return yield* startReplacementAcpRuntime(
               threadId,

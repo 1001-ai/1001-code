@@ -20,6 +20,7 @@ import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as EffectAcpErrors from "effect-acp/errors";
 
@@ -924,6 +925,8 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
         );
 
         const spawns: Array<{ readonly cwd: string; readonly resumeSessionId?: string }> = [];
+        const lifecycleEvents: Array<string> = [];
+        let nextSpawnIndex = 0;
         let terminateCurrent:
           | ((error: EffectAcpErrors.AcpError) => Effect.Effect<void>)
           | undefined;
@@ -935,6 +938,14 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
             defaultModel: Effect.undefined,
             makeRuntime: (input) =>
               Effect.gen(function* () {
+                const spawnIndex = ++nextSpawnIndex;
+                lifecycleEvents.push(`spawn:${spawnIndex}`);
+                yield* Scope.addFinalizer(
+                  yield* Scope.Scope,
+                  Effect.sync(() => {
+                    lifecycleEvents.push(`close:${spawnIndex}`);
+                  }),
+                );
                 spawns.push({
                   cwd: input.cwd,
                   ...(input.resumeSessionId === undefined
@@ -1032,6 +1043,21 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
             expect(spawns).toHaveLength(3);
             expect(spawns[2]).toEqual({ cwd: ws1, resumeSessionId: firstId });
 
+            // Same-session workspace change must close the previous runtime BEFORE spawning the replacement
+            // so two processes never touch the same session slot concurrently.
+            const eventsBeforeWorkspaceChange = lifecycleEvents.length;
+            yield* session.resumeThread({
+              providerThread: firstThread,
+              modelSelection,
+              runtimePolicy: policy2,
+            });
+            expect(spawns).toHaveLength(4);
+            expect(spawns[3]).toEqual({ cwd: ws2, resumeSessionId: firstId });
+            expect(lifecycleEvents.slice(eventsBeforeWorkspaceChange)).toEqual([
+              "close:3",
+              "spawn:4",
+            ]);
+
             // After crash/termination, resumeThread restarts with updated policy cwd.
             yield* terminateCurrent!(
               new EffectAcpErrors.AcpTransportError({ detail: "crashed", cause: undefined }),
@@ -1041,8 +1067,8 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
               modelSelection,
               runtimePolicy: policy2,
             });
-            expect(spawns).toHaveLength(4);
-            expect(spawns[3]).toEqual({ cwd: ws2, resumeSessionId: secondId });
+            expect(spawns).toHaveLength(5);
+            expect(spawns[4]).toEqual({ cwd: ws2, resumeSessionId: secondId });
           }),
         );
 
