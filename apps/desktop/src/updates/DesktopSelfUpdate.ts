@@ -141,9 +141,7 @@ const make = Effect.gen(function* () {
     const answer = yield* Deferred.make<DesktopSelfUpdateCheckResult>();
     return yield* Ref.modify(
       cycle,
-      (
-        current,
-      ): readonly [{ claimed: boolean; answer: CheckAnswer }, Option.Option<CheckAnswer>] =>
+      (current): readonly [{ claimed: boolean; answer: CheckAnswer }, Option.Option<CheckAnswer>] =>
         Option.isSome(current)
           ? [{ claimed: false, answer: current.value }, current]
           : [{ claimed: true, answer }, Option.some(answer)],
