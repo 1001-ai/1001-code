@@ -104,6 +104,7 @@ const makeFakeAgyScript = (input: {
 }) =>
   [
     "const fs = require('node:fs');",
+    "const nodePath = require('node:path');",
     "const crypto = require('node:crypto');",
     `const logPath = ${JSON.stringify(input.logPath)};`,
     `const version = ${JSON.stringify(input.version ?? "1.5.18")};`,
@@ -114,6 +115,8 @@ const makeFakeAgyScript = (input: {
     "const idx = args.indexOf('--app-data-dir');",
     "const appDataDir = idx === -1 ? '' : args[idx + 1];",
     "let activeId = '';",
+    "let nextClientReqId = 1;",
+    "const pendingClientReqs = new Map();",
     "let buf = '';",
     "const send = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');",
     "process.stdin.setEncoding('utf8');",
@@ -126,6 +129,12 @@ const makeFakeAgyScript = (input: {
     "    buf = buf.slice(nl + 1);",
     "    if (!line) continue;",
     "    const req = JSON.parse(line);",
+    "    if (req.method === undefined && req.id !== undefined && pendingClientReqs.has(req.id)) {",
+    "      const finish = pendingClientReqs.get(req.id);",
+    "      pendingClientReqs.delete(req.id);",
+    "      finish(req);",
+    "      continue;",
+    "    }",
     "    if (req.method === 'session/new') {",
     "      activeId = crypto.randomUUID();",
     "      fs.appendFileSync(logPath, JSON.stringify({ method: req.method, params: req.params, sessionId: activeId, appDataDir }) + '\\n');",
@@ -142,7 +151,17 @@ const makeFakeAgyScript = (input: {
     "      // Handled above so the log records the returned sessionId.",
     "    } else if (req.method === 'session/resume') {",
     "      activeId = req.params.sessionId;",
-    "      send({ jsonrpc: '2.0', id: req.id, result: { configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'gemini-test-low', options: [{ value: 'gemini-test-low', name: 'Low' }] }] } });",
+    "      const probePath = req.params && typeof req.params.cwd === 'string' ? nodePath.join(req.params.cwd, '.read-on-resume') : null;",
+    "      if (probePath && fs.existsSync(probePath)) {",
+    "        const clientReqId = `read-${nextClientReqId++}`;",
+    "        pendingClientReqs.set(clientReqId, (resp) => {",
+    "          fs.appendFileSync(logPath, JSON.stringify({ method: 'fs/read_text_file:result', result: resp.result ?? null, error: resp.error ?? null }) + '\\n');",
+    "          send({ jsonrpc: '2.0', id: req.id, result: { configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'gemini-test-low', options: [{ value: 'gemini-test-low', name: 'Low' }] }] } });",
+    "        });",
+    "        send({ jsonrpc: '2.0', id: clientReqId, method: 'fs/read_text_file', params: { sessionId: activeId, path: probePath } });",
+    "      } else {",
+    "        send({ jsonrpc: '2.0', id: req.id, result: { configOptions: [{ id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'gemini-test-low', options: [{ value: 'gemini-test-low', name: 'Low' }] }] } });",
+    "      }",
     "    } else if (req.method === 'session/load') {",
     "      activeId = req.params.sessionId;",
     "      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: activeId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: replayText } } } });",
@@ -1044,7 +1063,9 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
             expect(spawns[2]).toEqual({ cwd: ws1, resumeSessionId: firstId });
 
             // Same-session workspace change must close the previous runtime BEFORE spawning the replacement
-            // so two processes never touch the same session slot concurrently.
+            // so two processes never touch the same session slot concurrently, and authorize startup
+            // file reads against the new workspace root rather than the stale cwd.
+            yield* fs.writeFileString(path.join(ws2, ".read-on-resume"), "ws2-ok");
             const eventsBeforeWorkspaceChange = lifecycleEvents.length;
             yield* session.resumeThread({
               providerThread: firstThread,
@@ -1057,6 +1078,24 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
               "close:3",
               "spawn:4",
             ]);
+            const readResults = (yield* fs.readFileString(logPath))
+              .trim()
+              .split("\n")
+              .map(
+                (line) =>
+                  JSON.parse(line) as {
+                    method: string;
+                    result?: { content?: string } | null;
+                    error?: unknown;
+                  },
+              )
+              .filter((entry) => entry.method === "fs/read_text_file:result");
+            expect(readResults.at(-1)).toEqual({
+              method: "fs/read_text_file:result",
+              result: { content: "ws2-ok" },
+              error: null,
+            });
+            yield* fs.remove(path.join(ws2, ".read-on-resume"));
 
             // After crash/termination, resumeThread restarts with updated policy cwd.
             yield* terminateCurrent!(

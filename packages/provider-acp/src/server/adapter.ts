@@ -8050,6 +8050,28 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (resumeSessionId !== undefined) yield* Ref.set(loadingSessionId, resumeSessionId);
           const startup = Effect.gen(function* () {
             yield* spawnAcpRuntime(threadId, resumeSessionId, policy);
+            if (policy !== undefined) {
+              let starting = true;
+              yield* wireAcpRuntimeFileSystem(
+                runtime,
+                Effect.sync(() => (starting ? policy : undefined)),
+              );
+              yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration), {
+                fileSystem: false,
+              });
+              return yield* runtime.start().pipe(
+                Effect.tap(() =>
+                  Effect.sync(() => {
+                    latestRuntimePolicy = policy;
+                  }),
+                ),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    starting = false;
+                  }),
+                ),
+              );
+            }
             yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration));
             return yield* runtime.start();
           });
