@@ -14,6 +14,13 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
+import {
+  ANTIGRAVITY_SESSIONS_DIR,
+  ANTIGRAVITY_SHARED_APP_DATA_DIR,
+  antigravityManagedPath,
+  antigravityProfileRoot,
+  isValidAntigravitySlotId,
+} from "../acp/AntigravityProfilePaths.ts";
 import { resolveAntigravityInstanceDirectories } from "../antigravityAuthSupport.ts";
 import {
   antigravityRateModel,
@@ -87,13 +94,20 @@ const make = Effect.gen(function* () {
     // No allowed instance means nothing to count, not even T3's own Antigravity profiles.
     if (instances.length === 0) return [];
     const roots: Array<string> = [];
+    const profileDirs: Array<string> = [];
     for (const instance of instances) roots.push(...(yield* dataRoots(instance.environment)));
+    const seenProfiles = new Set<string>();
     for (const { instanceId } of instances) {
-      roots.push(path.join(yield* profileDirectory(instanceId), "antigravity-acp"));
+      const dir = yield* profileDirectory(instanceId);
+      if (!seenProfiles.has(dir)) {
+        seenProfiles.add(dir);
+        profileDirs.push(dir);
+      }
     }
     const unreadProfiles = new Set<string>();
-    for (const instanceId of unreadInstanceIds)
+    for (const instanceId of unreadInstanceIds) {
       unreadProfiles.add(yield* profileDirectory(instanceId));
+    }
     // Profiles of removed or renamed instances keep their history on disk; keep counting it.
     const profilesDir = path.join(host.paths.stateDir, "providers", "antigravity");
     const profiles = yield* fileSystem
@@ -101,7 +115,67 @@ const make = Effect.gen(function* () {
       .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
     for (const profile of profiles) {
       const profileDir = path.join(profilesDir, profile);
-      if (!unreadProfiles.has(profileDir)) roots.push(path.join(profileDir, "antigravity-acp"));
+      if (!unreadProfiles.has(profileDir) && !seenProfiles.has(profileDir)) {
+        seenProfiles.add(profileDir);
+        profileDirs.push(profileDir);
+      }
+    }
+    const sessionRoots = new Map<
+      string,
+      { readonly directories: Array<string>; readonly failed: boolean }
+    >();
+    for (const profileDir of profileDirs) {
+      roots.push(path.join(profileDir, ANTIGRAVITY_SHARED_APP_DATA_DIR));
+      const profileRoot = yield* Effect.promise(() => antigravityProfileRoot(profileDir));
+      if (profileRoot === undefined) continue;
+      const sessionsDir = yield* Effect.promise(() =>
+        antigravityManagedPath(profileRoot, [ANTIGRAVITY_SESSIONS_DIR], "directory"),
+      );
+      if (sessionsDir === undefined || sessionRoots.has(sessionsDir.path)) continue;
+      let failed = false;
+      const slots = yield* fileSystem.readDirectory(sessionsDir.path).pipe(
+        Effect.catchTags({
+          PlatformError: (error) => {
+            if (error.reason._tag !== "NotFound") failed = true;
+            return Effect.succeed([]);
+          },
+        }),
+      );
+      const slotDirs: Array<string> = [];
+      for (const slotId of slots.filter(isValidAntigravitySlotId).sort()) {
+        const conversations = yield* Effect.promise(() =>
+          antigravityManagedPath(
+            profileRoot,
+            [ANTIGRAVITY_SESSIONS_DIR, slotId, "conversations"],
+            "directory",
+          ),
+        );
+        if (conversations !== undefined) {
+          slotDirs.push(conversations.path);
+          continue;
+        }
+        const slotPath = path.join(sessionsDir.path, slotId);
+        const slotInfo = yield* fileSystem.stat(slotPath).pipe(
+          Effect.catchTags({
+            PlatformError: (error) => {
+              if (error.reason._tag !== "NotFound") failed = true;
+              return Effect.undefined;
+            },
+          }),
+        );
+        if (slotInfo?.type === "Directory") {
+          yield* fileSystem.stat(path.join(slotPath, "conversations")).pipe(
+            Effect.asVoid,
+            Effect.catchTags({
+              PlatformError: (error) => {
+                if (error.reason._tag !== "NotFound") failed = true;
+                return Effect.void;
+              },
+            }),
+          );
+        }
+      }
+      sessionRoots.set(sessionsDir.path, { directories: slotDirs, failed });
     }
     const conversationDirs = new Set<string>();
     for (const root of roots) {
@@ -114,7 +188,18 @@ const make = Effect.gen(function* () {
         : resolvedRoot;
       conversationDirs.add(yield* fileSystem.realPath(dir).pipe(Effect.orElseSucceed(() => dir)));
     }
-    const result = yield* readAntigravityUsage([...conversationDirs], windowStartMs, cache).pipe(
+    for (const dir of sessionRoots.keys()) {
+      conversationDirs.delete(dir);
+    }
+    const sources: Array<
+      string | { readonly root: string; readonly directories: ReadonlyArray<string> }
+    > = [
+      ...conversationDirs,
+      ...[...sessionRoots.entries()]
+        .filter(([, entry]) => entry.directories.length > 0)
+        .map(([root, entry]) => ({ root, directories: entry.directories })),
+    ];
+    const result = yield* readAntigravityUsage(sources, windowStartMs, cache).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
@@ -129,6 +214,17 @@ const make = Effect.gen(function* () {
       scanned.push({
         dir,
         files: !exists && !failed ? null : result.files.filter((file) => file.root === dir),
+        status: failed ? "partial" : "ok",
+        ...(failed ? { message: "Some Antigravity history could not be read." } : {}),
+      });
+    }
+    for (const [dir, entry] of sessionRoots) {
+      const failed =
+        entry.failed ||
+        result.errors.some((error) => error === dir || error.startsWith(`${dir}${path.sep}`));
+      scanned.push({
+        dir,
+        files: result.files.filter((file) => file.root === dir),
         status: failed ? "partial" : "ok",
         ...(failed ? { message: "Some Antigravity history could not be read." } : {}),
       });
