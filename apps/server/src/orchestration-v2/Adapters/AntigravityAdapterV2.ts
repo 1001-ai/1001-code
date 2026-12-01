@@ -176,7 +176,10 @@ export function makeAntigravityAcpAdapterFlavor(
       );
       const runtime = yield* options
         .withProcess(Scope.close(scope, Exit.void), options.makeRuntime(runtimeInput))
-        .pipe(Effect.provideService(Scope.Scope, scope));
+        .pipe(
+          Effect.provideService(Scope.Scope, scope),
+          Effect.onError(() => Scope.close(scope, Exit.void)),
+        );
       // Repair keeps state across updates, so each runtime must have one session-update handler.
       const reads = makeAntigravityReadRepair();
       // Served reads are reported from the read handler, so they take turns with agent updates.
@@ -237,6 +240,7 @@ export function makeAntigravityAcpAdapterFlavor(
   return {
     driver: ANTIGRAVITY_PROVIDER,
     runtimeHarness: "Antigravity",
+    restartRuntimeOnSessionSwitch: true,
     capabilities: AntigravityProviderCapabilitiesV2,
     supportsNativeGoals: options.supportsNativeGoals ?? Effect.succeed(false),
     // Agents that advertise HTTP MCP skip the stdio bridge process; others keep stdio.
