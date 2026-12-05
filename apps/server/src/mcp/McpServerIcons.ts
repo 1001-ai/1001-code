@@ -13,6 +13,7 @@ import { McpClient, McpProtocol } from "effect/ai";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import { getDomain } from "tldts";
 
+import { bundledMcpServerIcon } from "@t3tools/shared/juiceConnector";
 import { parseCredentialDestination } from "./mcpUpstreamDestination.ts";
 
 /** Kept small: every icon travels with each listing. */
@@ -180,7 +181,7 @@ const make = Effect.gen(function* () {
         const icon = yield* image(candidate).pipe(Effect.orElseSucceed(() => undefined));
         if (icon !== undefined) return icon;
       }
-      return undefined;
+      return bundledMcpServerIcon(destination);
     },
     // The whole lookup, body reads included: a server that stalls gets no icon, not a hung list.
     Effect.timeout(LOOKUP_TIMEOUT),

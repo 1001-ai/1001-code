@@ -22843,5 +22843,46 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"]
+  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
+  "4b9b42cfb262c558": ["Impossible d'ajouter ", ["server"]],
+  "327a3b5040927b09": "Connecteurs recommandés",
+  "61c6ef4ca81ab8ac": "Connecteurs en un clic qui s'authentifient via OAuth 2.1 par la passerelle MCP de T3 Code et incluent leur compétence d'agent.",
+  "caaf3940dd64b72a": [
+    "Modèle de goût en design (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ") qui crée des pages HTML complètes et des images pour vos agents de code."
+  ],
+  "0a777710b6874543": [
+    "Se connecte via OAuth 2.1 par la passerelle MCP de T3 Code et active la compétence design ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pour chaque agent."
+  ],
+  "d00cc5a59255628b": [
+    "Ajouté ci-dessus sous ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". La compétence design ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " est active pour vos agents."
+  ],
+  "e2f97e52b813454d": [
+    "Ajouté ci-dessus sous ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", actuellement désactivé dans les paramètres."
+  ],
+  "844d0b58acce190d": "Ajout…"
 }

@@ -22440,5 +22440,47 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"]
+  "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
+  "4b9b42cfb262c558": ["Couldn't add ", ["server"]],
+  "327a3b5040927b09": "Recommended connectors",
+  "61c6ef4ca81ab8ac": "One-click connectors that sign in with OAuth 2.1 through T3 Code's MCP gateway and bundle their companion agent skill.",
+  "caaf3940dd64b72a": [
+    "Design taste model (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ") that creates complete HTML pages and images for your coding agents."
+  ],
+  "0a777710b6874543": [
+    "Signs in with OAuth 2.1 through T3 Code's MCP gateway and enables the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "design skill for every agent."
+  ],
+  "d00cc5a59255628b": [
+    "Added above as ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". The ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " design skill is active for your agents."
+  ],
+  "e2f97e52b813454d": [
+    "Added above as ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", currently turned off in settings."
+  ],
+  "844d0b58acce190d": "Adding…"
 }

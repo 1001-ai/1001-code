@@ -63,6 +63,7 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import * as Memory from "../memory/Memory.ts";
 import { memoryTurnInput } from "../memory/memoryProviders.ts";
+import { juiceSkillTurnInput } from "../mcp/juiceSkillTurnInput.ts";
 import { userFacingDatabaseErrorMessage } from "./UserFacingErrors.ts";
 import { isInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
 
@@ -2339,6 +2340,13 @@ export const layer: Layer.Layer<
             input.run.threadId,
             input.appThread.lineage,
           )),
+          ...(yield* juiceSkillTurnInput({
+            serverSettings,
+            projectId: input.appThread.projectId,
+            toolOverrides: input.appThread.toolOverrides,
+            lineage: input.appThread.lineage,
+            isLockedAgent: isInboxThread(input.run.threadId),
+          })),
         };
         // Check after the context read: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.

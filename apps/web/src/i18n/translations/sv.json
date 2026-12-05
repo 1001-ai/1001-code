@@ -22585,5 +22585,46 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"]
+  "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
+  "4b9b42cfb262c558": ["Kunde inte lägga till ", ["server"]],
+  "327a3b5040927b09": "Rekommenderade anslutningar",
+  "61c6ef4ca81ab8ac": "Anslutningar med ett klick som loggar in med OAuth 2.1 via T3 Codes MCP-gateway och inkluderar tillhörande agentskill.",
+  "caaf3940dd64b72a": [
+    "Designsmaksmodell (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ") som skapar kompletta HTML-sidor och bilder för dina kodagenter."
+  ],
+  "0a777710b6874543": [
+    "Loggar in med OAuth 2.1 via T3 Codes MCP-gateway och aktiverar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "-designskillen för varje agent."
+  ],
+  "d00cc5a59255628b": [
+    "Tillagd ovan som ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Designskillen för ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " är aktiv för dina agenter."
+  ],
+  "e2f97e52b813454d": [
+    "Tillagd ovan som ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", för närvarande avstängd i inställningarna."
+  ],
+  "844d0b58acce190d": "Lägger till…"
 }
