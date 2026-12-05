@@ -41,9 +41,11 @@ function stubCommands(respond: (args: ReadonlyArray<string>) => Reply) {
         : [];
       commands.push(args);
       const reply = respond(args);
+      const exitCode = ChildProcessSpawner.ExitCode(reply.exitCode ?? 0);
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
-        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.exitCode ?? 0)),
+        exitCode: Effect.succeed(exitCode),
+        exitStatus: Effect.succeed({ _tag: "Exited", code: exitCode }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),

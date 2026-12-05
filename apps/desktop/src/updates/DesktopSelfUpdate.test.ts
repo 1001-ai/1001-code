@@ -45,6 +45,7 @@ function exited(stdout: string, exitCode = 0, stderr = ""): Reply {
       stderr: bytes(stderr),
       all: Stream.empty,
       exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+      exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(exitCode) }),
       isRunning: Effect.succeed(false),
       kill: () => Effect.void,
       stdin: Sink.drain,
@@ -66,6 +67,9 @@ function pending(answer: Deferred.Deferred<string>): Reply {
       stderr: Stream.empty,
       all: Stream.empty,
       exitCode: Deferred.await(answer).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+      exitStatus: Deferred.await(answer).pipe(
+        Effect.as({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+      ),
       isRunning: Effect.succeed(true),
       kill: () => Effect.void,
       stdin: Sink.drain,
