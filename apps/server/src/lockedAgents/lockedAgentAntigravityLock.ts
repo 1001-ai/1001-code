@@ -188,6 +188,7 @@ export function lockAntigravityRuntimeInputForLockedAgent<
   if (kind === null) return options;
   const {
     additionalDirectories: _additionalDirectories,
+    extraRoots: _extraRoots,
     sessionSystemPromptAppend: _sessionSystemPromptAppend,
     sessionMeta: _sessionMeta,
     processEnvironment,
@@ -356,7 +357,8 @@ export function lockedAgentAntigravityPermissionDisposition(
 
 /**
  * Formats a locked Antigravity turn prompt, replacing T3's default ACP prompt wrapping.
- * Prepends project memory (and inline instructions on runtimes older than 1.4.5).
+ * Prepends project memory (and inline instructions on runtimes older than 1.4.5), while keeping
+ * native slash commands (e.g. `/compact`) intact so ACP runtimes recognize them.
  */
 export function lockAntigravityPromptForLockedAgent(input: {
   readonly text: string;
@@ -366,6 +368,7 @@ export function lockAntigravityPromptForLockedAgent(input: {
 }): string | undefined {
   const kind = lockedKindFor(input.thread);
   if (kind === null) return undefined;
+  if (input.text.trimStart().startsWith("/")) return input.text;
   const parts: Array<string> = [];
   if (!antigravitySupportsSystemPromptAppend(input.initializeResult)) {
     parts.push(INSTRUCTIONS[kind]);
