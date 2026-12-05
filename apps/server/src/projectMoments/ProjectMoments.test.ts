@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EventId,
@@ -36,7 +37,7 @@ const database = SqlitePersistence.layerMemory;
 const stores = Layer.mergeAll(
   database,
   EventStore.layer.pipe(Layer.provideMerge(database)),
-  ProjectionStore.layer.pipe(Layer.provideMerge(database)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provideMerge(database)),
 );
 const sink = EventSink.layer.pipe(Layer.provide(stores));
 // The service reads only the orchestrator's stored event stream, which the sink serves.

@@ -1,73 +1,137 @@
-import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2PlanStep } from "@t3tools/contracts";
+import { CheckIcon, ChevronDownIcon, CircleDotIcon, CircleIcon } from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { useState } from "react";
 
-import { useOpenLink } from "~/browser/useOpenLink";
-import { useBoard, useBoardConnection } from "~/state/board";
-import { useOpenBoardIssueLink } from "../board/boardIssueLinks";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
-import { ThreadDetailsControl } from "./ThreadDetailsControl";
+import { cn } from "../../lib/utils";
+import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import { type TaskListPlan } from "../../session-logic";
+import { Button } from "../ui/button";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { threadBoardTasks } from "./threadDetailsTasks.logic";
 
-/** The Board issues that link this thread, with their Linear status. */
-export function ThreadDetailsTasks(props: {
-  readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId;
-  readonly threadId: ThreadId;
+const STATUS_LABEL = {
+  pending: msg("Pending"),
+  running: msg("Running"),
+  completed: msg("Completed"),
+} satisfies Record<OrchestrationV2PlanStep["status"], ReturnType<typeof msg>>;
+
+/** The agent's latest task list; collapsed, or in a short card, it keeps only the current step. */
+export function ThreadDetailsTasks({
+  plan,
+  compact,
+}: {
+  readonly plan: TaskListPlan;
+  readonly compact: boolean;
 }) {
-  const threadRef = { environmentId: props.environmentId, threadId: props.threadId };
-  const connection = useBoardConnection(props.environmentId);
-  // Subscribing to the board starts the project's Linear poll, so wait for a sign-in.
-  const snapshot = useBoard(
-    props.environmentId,
-    connection?.status === "connected" ? props.projectId : null,
+  const gt = useGT();
+  const m = useMessages();
+  const [expanded, setExpanded] = useState(false);
+  const done = plan.steps.filter((step) => step.status === "completed").length;
+  const current =
+    plan.steps.find((step) => step.status === "running") ??
+    plan.steps.find((step) => step.status === "pending");
+  const count = (
+    <span
+      className={cn(
+        "text-2xs font-medium tabular-nums",
+        done === plan.steps.length ? "text-success-foreground" : "text-muted-foreground",
+      )}
+    >
+      {done}/{plan.steps.length}
+    </span>
   );
-  const openLink = useOpenLink(threadRef);
-  const openBoardIssueLink = useOpenBoardIssueLink(threadRef);
-  const tasks = threadBoardTasks(snapshot, threadRef);
-  if (tasks.length === 0) return null;
+
+  if (compact) {
+    return (
+      <ThreadDetailsSection
+        headingId="thread-details-tasks-heading"
+        title={gt("Tasks")}
+        showHeading={false}
+      >
+        <div className="flex h-6 min-w-0 items-center gap-2 px-2.5 text-xs">
+          <span className="shrink-0 text-muted-foreground">{gt("Tasks")}</span>
+          <span className="min-w-0 flex-1 truncate text-foreground/80">
+            {current?.text ?? gt("All done")}
+          </span>
+          {count}
+        </div>
+      </ThreadDetailsSection>
+    );
+  }
 
   return (
-    <ThreadDetailsSection headingId="thread-details-tasks-heading" title="Tasks">
-      <ul aria-label="Linked Linear issues" className="m-0 list-none p-0" data-thread-details-tasks>
-        {tasks.map(({ issue, state }) => (
-          <li key={issue.id} className="flex h-8 items-center rounded-lg">
-            <Tooltip>
-              <TooltipTrigger
-                delay={200}
-                render={
-                  <ThreadDetailsControl
-                    size="sm"
-                    variant="ghost"
-                    part="row"
-                    onClick={(event) => {
-                      if (openBoardIssueLink(event, issue.url)) return;
-                      void openLink(issue.url, { event }).catch(() => undefined);
-                    }}
-                  />
-                }
-              >
-                <span
-                  aria-hidden
-                  className="size-2 shrink-0 rounded-full"
-                  style={{ backgroundColor: state.color }}
-                />
-                <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-                  {issue.identifier}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-left text-sm font-medium leading-4 text-foreground/85">
-                  {issue.title}
-                </span>
-                <span className="max-w-1/3 shrink-0 truncate text-2xs text-muted-foreground">
-                  {state.name}
-                </span>
-              </TooltipTrigger>
-              <TooltipPopup side="left">
-                <p className="font-medium">
-                  {issue.identifier} {issue.title}
-                </p>
-                <p className="text-muted-foreground">Open in the Board</p>
-              </TooltipPopup>
-            </Tooltip>
+    <ThreadDetailsSection
+      headingId="thread-details-tasks-heading"
+      title={gt("Tasks")}
+      actions={
+        <Button
+          variant="ghost-muted"
+          size="micro"
+          aria-expanded={expanded}
+          aria-label={
+            expanded
+              ? gt("Collapse tasks, {done} of {total} completed", {
+                  done,
+                  total: plan.steps.length,
+                })
+              : gt("Expand tasks, {done} of {total} completed", {
+                  done,
+                  total: plan.steps.length,
+                })
+          }
+          onClick={() => setExpanded((value) => !value)}
+        >
+          {count}
+          <ChevronDownIcon
+            aria-hidden
+            className={cn("size-3 shrink-0 transition-transform", !expanded && "-rotate-90")}
+          />
+        </Button>
+      }
+    >
+      <ul data-thread-details-task-list className="flex max-h-48 flex-col overflow-y-auto text-xs">
+        {!expanded && !current ? (
+          <li className="px-2.5 py-1 text-muted-foreground/60">{gt("All done")}</li>
+        ) : null}
+        {(expanded ? plan.steps : current ? [current] : []).map((step) => (
+          <li key={step.id} className="flex min-w-0 items-start gap-2 px-2.5 py-1">
+            <span
+              aria-hidden
+              className={cn(
+                "flex h-4 shrink-0 items-center [&>svg]:size-3.5",
+                step.status === "completed"
+                  ? "text-success"
+                  : step.status === "running"
+                    ? "text-primary"
+                    : "text-muted-foreground/40",
+              )}
+            >
+              {step.status === "completed" ? (
+                <CheckIcon />
+              ) : step.status === "running" ? (
+                <CircleDotIcon />
+              ) : (
+                <CircleIcon />
+              )}
+            </span>
+            <span
+              className={cn(
+                "min-w-0 flex-1 wrap-anywhere",
+                step.status === "completed"
+                  ? "text-muted-foreground/60"
+                  : step.status === "running"
+                    ? "text-foreground/90"
+                    : "text-muted-foreground",
+              )}
+            >
+              <span className="sr-only">{m(STATUS_LABEL[step.status])}: </span>
+              {step.text}
+            </span>
+            {step.durationMs !== undefined ? (
+              <span className="shrink-0 text-3xs/4 text-muted-foreground/50 tabular-nums">
+                {formatDuration(step.durationMs, m)}
+              </span>
+            ) : null}
           </li>
         ))}
       </ul>

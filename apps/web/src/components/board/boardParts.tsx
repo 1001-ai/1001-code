@@ -217,6 +217,21 @@ interface ThreadStatusPresentation {
 }
 
 const THREAD_STATUS: Record<SidebarThreadStatus, ThreadStatusPresentation> = {
+  connecting: {
+    label: "Connecting",
+    colorClass: "text-muted-foreground",
+    dotClass: "bg-muted-foreground",
+  },
+  reconnecting: {
+    label: "Reconnecting",
+    colorClass: "text-muted-foreground",
+    dotClass: "bg-muted-foreground",
+  },
+  offline: {
+    label: "Offline",
+    colorClass: "text-muted-foreground",
+    dotClass: "bg-muted-foreground",
+  },
   approval: { label: "Approval", colorClass: "text-warning-foreground", dotClass: "bg-warning" },
   input: {
     label: "Input",

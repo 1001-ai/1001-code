@@ -607,6 +607,7 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
               configured: true,
             },
           ],
+          unreadInstanceIds: [],
           windowStartMs: 0,
         });
         const sessionScans = scans.filter((entry) =>
