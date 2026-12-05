@@ -63,9 +63,12 @@ export function userMessageAttachmentsOnly(input: {
     (file) => file.downloadable !== false && filePreviewKind(file) === "audio",
   );
   const otherFiles = files.filter((file) => !isVideoAttachment(file) && !audio.includes(file));
+  const hasAnnotationRecord = [...input.context.recordsById.values()].some(
+    (record) => record.kind === "preview-annotation",
+  );
   const images = input.attachments
     .filter(isImageAttachment)
-    .filter((image) => !image.name.startsWith("preview-annotation-"));
+    .filter((image) => !(hasAnnotationRecord && image.name.startsWith("preview-annotation-")));
   const unknown = input.attachments.filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );

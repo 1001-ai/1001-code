@@ -18,9 +18,10 @@ const FIXED_PLACE = {
   device: 8,
   thread: 9,
   "linked-thread": 10,
-  board: 11,
-  memory: 12,
-  "agents-board": 13,
+  "workflow-run": 11,
+  board: 12,
+  memory: 13,
+  "agents-board": 14,
 } satisfies Record<RightPanelSurface["kind"], number>;
 
 /**
