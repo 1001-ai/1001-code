@@ -742,6 +742,10 @@
     "./assistantInsights": {
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
+    },
+    "./juiceConnector": {
+      "types": "./src/juiceConnector.ts",
+      "import": "./src/juiceConnector.ts"
     }
   },
   "scripts": {

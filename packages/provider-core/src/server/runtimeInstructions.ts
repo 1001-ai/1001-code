@@ -51,6 +51,8 @@ export function buildRuntimeInstructions(runtime: {
   readonly backReferences?: boolean;
   /** Adds the folder list of a multi-folder thread. */
   readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Fork: bundled skill instructions active for this thread (e.g. Juice when enabled). */
+  readonly skillInstructions?: string | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -77,7 +79,11 @@ export function buildRuntimeInstructions(runtime: {
         ]),
   ].join("\n\n");
   return appendLiveAppCheckout(
-    [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n"),
+    [
+      linked + feedback,
+      ...(workspace === "" ? [] : [workspace]),
+      ...(runtime.skillInstructions === undefined ? [] : [runtime.skillInstructions]),
+    ].join("\n\n"),
     runtime.liveAppCheckout,
   );
 }

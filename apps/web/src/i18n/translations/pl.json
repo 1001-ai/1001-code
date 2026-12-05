@@ -24367,5 +24367,46 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]]
+  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
+  "4b9b42cfb262c558": ["Nie udało się dodać ", ["server"]],
+  "327a3b5040927b09": "Polecane konektory",
+  "61c6ef4ca81ab8ac": "Konektory jednym kliknięciem z logowaniem OAuth 2.1 przez bramę MCP T3 Code i wbudowanym skillem dla agentów.",
+  "caaf3940dd64b72a": [
+    "Model wyczucia designu (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "), który tworzy kompletne strony HTML i obrazy dla Twoich agentów."
+  ],
+  "0a777710b6874543": [
+    "Loguje się przez OAuth 2.1 w bramie MCP T3 Code i włącza skill projektowy ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " dla każdego agenta."
+  ],
+  "d00cc5a59255628b": [
+    "Dodano powyżej jako ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Skill projektowy ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " jest aktywny dla Twoich agentów."
+  ],
+  "e2f97e52b813454d": [
+    "Dodano powyżej jako ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", obecnie wyłączony w ustawieniach."
+  ],
+  "844d0b58acce190d": "Dodawanie…"
 }

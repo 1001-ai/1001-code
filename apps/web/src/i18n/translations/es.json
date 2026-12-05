@@ -22732,5 +22732,46 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"]
+  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
+  "4b9b42cfb262c558": ["No se pudo añadir ", ["server"]],
+  "327a3b5040927b09": "Conectores recomendados",
+  "61c6ef4ca81ab8ac": "Conectores de un clic que inician sesión con OAuth 2.1 a través de la pasarela MCP de T3 Code e incluyen su skill de agente.",
+  "caaf3940dd64b72a": [
+    "Modelo de criterio de diseño (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ") que crea páginas HTML completas e imágenes para tus agentes de código."
+  ],
+  "0a777710b6874543": [
+    "Inicia sesión con OAuth 2.1 mediante la pasarela MCP de T3 Code y activa la skill de diseño de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " para cada agente."
+  ],
+  "d00cc5a59255628b": [
+    "Añadido arriba como ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". La skill de diseño de ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " está activa para tus agentes."
+  ],
+  "e2f97e52b813454d": [
+    "Añadido arriba como ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", actualmente desactivado en la configuración."
+  ],
+  "844d0b58acce190d": "Añadiendo…"
 }

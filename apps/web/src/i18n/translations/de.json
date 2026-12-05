@@ -22800,5 +22800,46 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"]
+  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
+  "4b9b42cfb262c558": [["server"], " konnte nicht hinzugefügt werden"],
+  "327a3b5040927b09": "Empfohlene Konnektoren",
+  "61c6ef4ca81ab8ac": "Ein-Klick-Konnektoren, die sich per OAuth 2.1 über das MCP-Gateway von T3 Code anmelden und den zugehörigen Agenten-Skill mitbringen.",
+  "caaf3940dd64b72a": [
+    "Design-Geschmacksmodell (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "), das vollständige HTML-Seiten und Bilder für deine Coding-Agenten erstellt."
+  ],
+  "0a777710b6874543": [
+    "Meldet sich per OAuth 2.1 über das MCP-Gateway von T3 Code an und aktiviert den ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "-Design-Skill für jeden Agenten."
+  ],
+  "d00cc5a59255628b": [
+    "Oben als ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hinzugefügt. Der ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "-Design-Skill ist für deine Agenten aktiv."
+  ],
+  "e2f97e52b813454d": [
+    "Oben als ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hinzugefügt, derzeit in den Einstellungen deaktiviert."
+  ],
+  "844d0b58acce190d": "Wird hinzugefügt…"
 }
