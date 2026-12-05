@@ -675,7 +675,7 @@ function codexMcpAppResourceUri(item: CodexDynamicToolItem): string | undefined 
 
 const CODEX_IMAGE_DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i;
 
-export function codexDynamicToolOutput(
+function codexDynamicToolOutput(
   item: Extract<CodexDynamicToolItem, { readonly type: "dynamicToolCall" }>,
 ): unknown | undefined {
   if (item.contentItems !== null && item.contentItems !== undefined) {
@@ -1486,8 +1486,18 @@ function failureResetAt(
   );
 }
 
+type CodexSteerUpdate = Extract<
+  ProviderAdapter.ProviderAdapterV2Event,
+  { readonly type: "steer.updated" }
+>;
+
 interface ActiveCodexTurnContext {
   promptPending?: boolean;
+  /**
+   * Steers Codex acknowledged but has not recorded, by the client id sent with each.
+   * Stop can drop one after the acknowledgement, so only its user message item proves delivery.
+   */
+  pendingSteers?: Map<string, CodexSteerUpdate>;
   hookStopReason?: string;
   appliedServiceTier?: string;
   capacityRetryAttempt?: number;
@@ -2263,6 +2273,16 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   // The elicitation handler shows T3 Code's own requests and passes on the person's answer to each.
   yield* mcpSessions.showsApprovalRequests(adapterOptions.instanceId);
+  const gatewaySignInRequired = (threadId: ThreadId, server: string) =>
+    mcpSessions
+      .read(threadId)
+      .pipe(
+        Effect.flatMap((session) =>
+          session?.gatewaySignInRequired === undefined
+            ? Effect.succeed(false)
+            : session.gatewaySignInRequired(server),
+        ),
+      );
   const readMcpSession = (threadId: ThreadId | null) =>
     threadId === null ? Effect.undefined : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
@@ -2722,6 +2742,17 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
         const emitProviderEvent = (event: ProviderAdapter.ProviderAdapterV2Event) =>
           Queue.offer(events, event).pipe(Effect.asVoid);
 
+        // A steer left pending when its turn ends was never read; the orchestrator sends it next.
+        const markSteerRecorded = (
+          context: ActiveCodexTurnContext,
+          clientId: string | null | undefined,
+        ) => {
+          const steer = clientId == null ? undefined : context.pendingSteers?.get(clientId);
+          if (clientId == null || steer === undefined) return Effect.void;
+          context.pendingSteers?.delete(clientId);
+          return emitProviderEvent({ ...steer, status: "completed", atPromptStart: true });
+        };
+
         // Every Codex thread shares this session, so a phase names the one thread it describes.
         // Once a turn opens Codex may answer without its servers, so only a thread still
         // starting counts its MCP servers.
@@ -2902,6 +2933,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             for (const [name, failure] of failures) {
               if (shown.get(name) === failure.message) continue;
               shown.set(name, failure.message);
+              // A server T3 relays fails its handshake when T3 must sign it in again; Codex can't
+              // tell that from any other failure, so the gateway says.
+              const signIn =
+                failure.signIn || (yield* gatewaySignInRequired(context.projectionThreadId, name));
               const nativeItemId = `mcp-startup-failed:${context.providerTurnId}:${name}`;
               const { ordinal, startedAt } = yield* resolveItemPosition(context, nativeItemId);
               yield* emitProviderEvent({
@@ -2924,7 +2959,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   status: "completed",
                   title: `MCP server ${name} failed to start`,
                   message: failure.message,
-                  ...(failure.signIn ? { mcpSignIn: { server: name } } : {}),
+                  ...(signIn ? { mcpSignIn: { server: name } } : {}),
                   startedAt,
                   completedAt: startedAt,
                   updatedAt: startedAt,
@@ -6079,6 +6114,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
             if (payload.item.type === "userMessage") {
               context.promptPending = false;
+              yield* markSteerRecorded(context, payload.item.clientId);
               yield* emitSubagentUserMessage(
                 context,
                 payload.item,
@@ -6262,6 +6298,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
 
             if (payload.item.type === "userMessage") {
               context.promptPending = false;
+              yield* markSteerRecorded(context, payload.item.clientId);
               if (yield* emitSubagentUserMessage(context, payload.item)) {
                 return;
               }
@@ -8423,6 +8460,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   threadId: turnInput.threadId,
                   mcpSession,
                   stdioMcpServers,
+                  reasoningEffort: codexReasoningEffort(models, turnInput.modelSelection),
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
@@ -8922,7 +8960,14 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   stdioMcpServers,
                   ...(threadInput.modelSelection === undefined
                     ? {}
-                    : { modelSelection: threadInput.modelSelection }),
+                    : {
+                        modelSelection: threadInput.modelSelection,
+                        // A loaded thread runs at its load effort; a higher turn/start effort is ignored.
+                        reasoningEffort: codexReasoningEffort(
+                          adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
+                          threadInput.modelSelection,
+                        ),
+                      }),
                   ...(threadInput.runtimePolicy === undefined
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),
@@ -9127,17 +9172,40 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               const unsentNotes = (turnInput.appContext ?? []).filter(
                 (entry) => sentContext?.[entry.key]?.value !== entry.text,
               );
-              yield* client.request("turn/steer", {
-                expectedTurnId: activeTurn.nativeTurnId,
-                input: [
-                  ...unsentNotes.map((entry) => ({
-                    type: "text" as const,
-                    text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
-                  })),
-                  ...codexInput,
-                ],
-                threadId,
-              });
+              // Register before sending: Codex can record the steer before it answers the request.
+              const clientUserMessageId = turnInput.message.messageId;
+              const pendingSteers = (activeTurn.pendingSteers ??= new Map());
+              const pendingSteer = {
+                type: "steer.updated",
+                driver: CODEX_PROVIDER,
+                threadId: turnInput.threadId,
+                runId: turnInput.runId,
+                messageId: turnInput.message.messageId,
+                status: "pending",
+              } satisfies CodexSteerUpdate;
+              pendingSteers.set(clientUserMessageId, pendingSteer);
+              yield* emitProviderEvent(pendingSteer);
+              yield* client
+                .request("turn/steer", {
+                  clientUserMessageId,
+                  expectedTurnId: activeTurn.nativeTurnId,
+                  input: [
+                    ...unsentNotes.map((entry) => ({
+                      type: "text" as const,
+                      text: `<external_${entry.key}>${entry.text}</external_${entry.key}>`,
+                    })),
+                    ...codexInput,
+                  ],
+                  threadId,
+                })
+                .pipe(
+                  // A steer Codex did not take is not waiting to be read; the caller handles the failure.
+                  Effect.onError(() =>
+                    pendingSteers.delete(clientUserMessageId)
+                      ? emitProviderEvent({ ...pendingSteer, status: "completed" })
+                      : Effect.void,
+                  ),
+                );
               if (unsentNotes.length > 0) {
                 yield* Ref.update(additionalContextByThread, (current) => {
                   const next = new Map(current);
@@ -9762,6 +9830,20 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
           ),
           mcpApps,
           mcpSignIn: {
+            // Codex reconnects every loaded thread's servers from their config, the thread-level
+            // gateway entries included.
+            reconnect: Effect.fn("CodexAdapterV2.mcpSignIn.reconnect")(function* ({ server }) {
+              yield* ensureInitialized.pipe(
+                Effect.andThen(client.request("config/mcpServer/reload", undefined)),
+                Effect.mapError(
+                  () =>
+                    new ProviderMcpSignInError({
+                      server,
+                      detail: `Signed in, but ${server} didn't reconnect. Restart the agent session to use it.`,
+                    }),
+                ),
+              );
+            }),
             start: Effect.fn("CodexAdapterV2.mcpSignIn.start")(
               function* ({ providerThread, server }) {
                 const threadId = yield* getNativeThreadId(providerThread);
@@ -10112,7 +10194,13 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   stdioMcpServers,
                   ...(threadInput.modelSelection === undefined
                     ? {}
-                    : { modelSelection: threadInput.modelSelection }),
+                    : {
+                        modelSelection: threadInput.modelSelection,
+                        reasoningEffort: codexReasoningEffort(
+                          adapterOptions.models === undefined ? [] : yield* adapterOptions.models,
+                          threadInput.modelSelection,
+                        ),
+                      }),
                   ...(threadInput.runtimePolicy === undefined
                     ? {}
                     : { runtimePolicy: threadInput.runtimePolicy }),

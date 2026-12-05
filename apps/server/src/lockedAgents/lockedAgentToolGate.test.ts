@@ -38,6 +38,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as VoiceAgent from "../voiceAgent/VoiceAgent.ts";
 import { voiceAgentThread } from "../voiceAgent/voiceAgentThread.ts";
 
@@ -165,6 +166,7 @@ it.effect(
               }),
               Layer.mock(GitManager.GitManager)({}),
               Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: () => Effect.succeed(false),

@@ -10,8 +10,11 @@ import { Link } from "@tanstack/react-router";
 import { MessagesSquareIcon, MonitorOffIcon } from "lucide-react";
 import type { MouseEvent } from "react";
 
+import {
+  resolveThreadListStatus,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { resolvePullRequestTabLink } from "~/components/RightPanelTabs";
-import { resolveSidebarThreadStatus, type SidebarThreadStatus } from "~/components/Sidebar.logic";
 import { RelativeTime } from "~/components/RelativeTime";
 import { useQuietThreadShell, useQuietThreadShells } from "~/state/entities";
 import { cn } from "~/lib/utils";
@@ -216,7 +219,7 @@ interface ThreadStatusPresentation {
   readonly dotClass: string;
 }
 
-const THREAD_STATUS: Record<SidebarThreadStatus, ThreadStatusPresentation> = {
+const THREAD_STATUS: Record<ThreadListStatus, ThreadStatusPresentation> = {
   connecting: {
     label: "Connecting",
     colorClass: "text-muted-foreground",
@@ -256,7 +259,7 @@ const THREAD_STATUS: Record<SidebarThreadStatus, ThreadStatusPresentation> = {
 };
 
 function threadStatusPresentation(shell: EnvironmentThreadShell): ThreadStatusPresentation {
-  return THREAD_STATUS[resolveSidebarThreadStatus(shell)];
+  return THREAD_STATUS[resolveThreadListStatus(shell)];
 }
 
 export function ThreadStatusDot(props: { readonly status: ThreadStatusPresentation }) {

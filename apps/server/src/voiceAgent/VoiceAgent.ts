@@ -7,6 +7,7 @@ import {
   type ModelSelection,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  ProviderInstanceId,
   ThreadId,
   VOICE_AGENT_DEFAULT_MODEL,
   VOICE_AGENT_INBOX_MESSAGE_MAX_LENGTH,
@@ -42,7 +43,6 @@ import * as Stream from "effect/Stream";
 import * as AgentsBoard from "../agentsBoard/AgentsBoard.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import { DEV_REPLAY_INSTANCE_ID } from "../provider/ProviderInstanceRegistryHydration.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import {
   type VoiceAgentBoardView,
@@ -156,6 +156,8 @@ const CLAUDE_OFF_FOR_PROJECT_MESSAGE =
  * runs the voice thread on the free Replay provider, which plays a recording of two short
  * answers. No model answers and no tool runs, so it shows the stream, the voice and the card only.
  */
+const DEV_REPLAY_INSTANCE_ID = ProviderInstanceId.make("devReplay");
+
 const DEV_REPLAY_SELECTION: ModelSelection = {
   instanceId: DEV_REPLAY_INSTANCE_ID,
   model: "multi-turn",
