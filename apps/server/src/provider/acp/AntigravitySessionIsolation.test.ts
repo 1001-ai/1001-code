@@ -7,7 +7,12 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -652,6 +657,17 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
           Effect.provide(
             Layer.mock(AntigravityInstallation.AntigravityInstallation)({
               managedDirectory: root,
+              state: Effect.succeed({
+                driver: ProviderDriverKind.make("antigravity"),
+                operationId: null,
+                phase: "idle",
+                downloadedBytes: 0,
+                totalBytes: null,
+                version: null,
+                installedVersion: null,
+                canRemove: false,
+                message: null,
+              }),
               compatibility: (version) =>
                 Effect.succeed(
                   version === "1.4.5"

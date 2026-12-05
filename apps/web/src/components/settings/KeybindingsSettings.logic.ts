@@ -558,14 +558,14 @@ const LATE_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
 };
 
 const FORK_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
-  "questions.open": msg("Questions: Open"),
-  "lamp.toggle": msg("Lamp: Toggle"),
-  "paneStrip.focusLeft": msg("Pane Strip: Focus Left"),
-  "paneStrip.focusRight": msg("Pane Strip: Focus Right"),
-  "paneStrip.focusThread": msg("Pane Strip: Focus Thread"),
-  "paneStrip.widthNext": msg("Pane Strip: Width Next"),
-  "paneStrip.widthPrevious": msg("Pane Strip: Width Previous"),
-  "chat.citeSelection": msg("Chat: Cite Selection"),
+  "questions.open": "Questions: Open",
+  "lamp.toggle": "Lamp: Toggle",
+  "paneStrip.focusLeft": "Pane Strip: Focus Left",
+  "paneStrip.focusRight": "Pane Strip: Focus Right",
+  "paneStrip.focusThread": "Pane Strip: Focus Thread",
+  "paneStrip.widthNext": "Pane Strip: Width Next",
+  "paneStrip.widthPrevious": "Pane Strip: Width Previous",
+  "chat.citeSelection": "Chat: Cite Selection",
 };
 
 export function commandLabel(command: KeybindingCommand, resolve: MessageResolver = m): string {

@@ -374,6 +374,7 @@ it.effect(
         const caller = {
           ...liveThreadShell(callerId, { runtimeMode: "full-access" }),
           projectId,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
           modelSelection: {
             instanceId: ProviderInstanceId.make("claudeAgent"),
             model: "claude-inbox",
