@@ -129,6 +129,7 @@ it.effect(
         const serverLayer = McpHttpServer.layerMcpTransport(
           Layer.mergeAll(
             McpHttpServer.layerPullRequestsToolkit,
+            McpHttpServer.layerToolSearch,
             McpHttpServer.toolkitRegistration(VoiceAgentToolkit, VoiceAgentHandlers.layer),
             McpHttpServer.toolkitRegistration(NamedToolkit, namedHandlers),
             McpHttpServer.layerLockedAgentToolGate,
@@ -181,11 +182,12 @@ it.effect(
           Layer.build,
         );
         const httpClient = yield* HttpClient.HttpClient;
-        const session = (threadId: ThreadId) =>
+        const session = (threadId: ThreadId, exposure?: "deferred" | "deferred-proxy") =>
           Effect.gen(function* () {
             const headers = {
               accept: "application/json, text/event-stream",
               authorization: `Bearer ${threadId}`,
+              ...(exposure === undefined ? {} : { "t3-tool-exposure": exposure }),
             };
             const initialize = yield* httpClient.post("/mcp", {
               headers,
@@ -306,6 +308,54 @@ it.effect(
         const unknown = yield* session(ThreadId.make("thread-gone"));
         expect(yield* unknown.listed).toEqual([]);
         expect(yield* unknown.ran("voice_board")).toBe(false);
+
+        // Deferred tool exposure headers (e.g. Antigravity's `deferred-proxy` or Copilot's
+        // `deferred`) must not collapse a locked agent's small allowlist down to `PROXY_DIRECT_TOOLS`
+        // (which would leave Inbox with only `orchestrator_capabilities` and Voice with nothing).
+        for (const exposure of ["deferred-proxy", "deferred"] as const) {
+          const deferredInbox = yield* session(INBOX, exposure);
+          expect(yield* deferredInbox.listed).toEqual([
+            "board_list",
+            "inbox_forward",
+            "memory_propose",
+            "memory_withdraw",
+            "orchestrator_capabilities",
+            "t3_project_list",
+            "t3_thread_launch",
+            "t3_thread_list",
+            "t3_thread_read",
+            "t3_thread_search",
+            "t3_thread_send",
+            "t3_thread_wait",
+          ]);
+          expect(yield* deferredInbox.ran("t3_thread_list")).toBe(true);
+          expect(yield* deferredInbox.ran("board_list")).toBe(true);
+          expect(yield* deferredInbox.ran("tool_search", { query: "thread" })).toBe(false);
+          expect(
+            yield* deferredInbox.ran("tool_call", { name: "t3_thread_list", arguments: {} }),
+          ).toBe(false);
+
+          const deferredVoice = yield* session(VOICE, exposure);
+          expect(yield* deferredVoice.listed).toEqual([
+            "memory_propose",
+            "memory_withdraw",
+            "voice_board",
+            "voice_send_message",
+            "voice_show_media",
+          ]);
+          expect(yield* deferredVoice.ran("tool_search", { query: "voice" })).toBe(false);
+          expect(
+            yield* deferredVoice.ran("tool_call", { name: "voice_board", arguments: {} }),
+          ).toBe(false);
+        }
+
+        // Ordinary threads still honor deferred-proxy tool exposure.
+        const deferredOrdinary = yield* session(CHAT, "deferred-proxy");
+        expect(yield* deferredOrdinary.listed).toEqual([
+          "orchestrator_capabilities",
+          "tool_call",
+          "tool_search",
+        ]);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

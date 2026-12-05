@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  EnvironmentId,
   LOCKED_AGENT_TOOL_NAMES,
   MessageId,
   NodeId,
@@ -70,7 +71,16 @@ const fullAccess = (): RuntimeInput => ({
   additionalDirectories: ["/home/user/attachments", "/home/user/extra"],
   sessionSystemPromptAppend: `${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${QUESTION_CARD_INSTRUCTIONS}\n\n${REPLY_MARKER_INSTRUCTIONS}`,
   mcpServers: [
-    { type: "stdio", name: "t3-code", command: "node", args: ["mcp"], env: [] },
+    {
+      type: "stdio",
+      name: "t3-code",
+      command: "node",
+      args: ["mcp"],
+      env: [
+        { name: "T3_ACP_MCP_ENDPOINT", value: "http://127.0.0.1/mcp" },
+        { name: "T3_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" },
+      ],
+    },
     { type: "stdio", name: "other", command: "node", args: ["other"], env: [] },
   ],
   acpMcpServers: [
@@ -78,7 +88,15 @@ const fullAccess = (): RuntimeInput => ({
     { type: "acp", name: "other", serverId: "other" },
   ],
   httpMcpServers: [
-    { type: "http", name: "t3-code", url: "http://127.0.0.1/mcp", headers: [] },
+    {
+      type: "http",
+      name: "t3-code",
+      url: "http://127.0.0.1/mcp",
+      headers: [
+        { name: "Authorization", value: "Bearer secret" },
+        { name: "t3-tool-exposure", value: "deferred-proxy" },
+      ],
+    },
     { type: "http", name: "other", url: "http://127.0.0.1/other", headers: [] },
   ],
   processEnvironment: {
@@ -109,10 +127,25 @@ it("gives an Inbox thread its own tools, no shell/file tools or extra MCP server
   expect(locked).not.toHaveProperty("additionalDirectories");
   expect(locked).not.toHaveProperty("sessionSystemPromptAppend");
 
-  // Only T3's own MCP server stays across every transport list.
-  expect(locked.mcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+  // Only T3's own MCP server stays across every transport list, without deferred tool exposure.
+  expect(locked.mcpServers).toEqual([
+    {
+      type: "stdio",
+      name: "t3-code",
+      command: "node",
+      args: ["mcp"],
+      env: [{ name: "T3_ACP_MCP_ENDPOINT", value: "http://127.0.0.1/mcp" }],
+    },
+  ]);
   expect(locked.acpMcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
-  expect(locked.httpMcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+  expect(locked.httpMcpServers).toEqual([
+    {
+      type: "http",
+      name: "t3-code",
+      url: "http://127.0.0.1/mcp",
+      headers: [{ name: "Authorization", value: "Bearer secret" }],
+    },
+  ]);
 
   // Shell-to-MCP fallback env vars are stripped.
   expect(locked.processEnvironment).toEqual({ T3CODE_THREAD_ID: inbox.id });
@@ -178,6 +211,7 @@ it.effect("forces a locked runtime into default mode and refuses client file rea
     let registeredRead:
       | Parameters<AcpSessionRuntime.AcpSessionRuntime["Service"]["handleReadTextFile"]>[0]
       | undefined;
+    const seenActivation: Array<AcpSessionRuntime.AcpSessionActivationOptions | undefined> = [];
     const baseRuntime = {
       setMode: (modeId: string) =>
         Effect.sync(() => {
@@ -192,6 +226,22 @@ it.effect("forces a locked runtime into default mode and refuses client file rea
         Effect.sync(() => {
           registeredRead = handler;
         }),
+      loadSession: (
+        _sessionId: string,
+        activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions,
+      ) =>
+        Effect.sync(() => {
+          seenActivation.push(activationOptions);
+          return {} as unknown as AcpSessionRuntime.AcpSessionRuntimeStartResult;
+        }),
+      resumeSession: (
+        _sessionId: string,
+        activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions,
+      ) =>
+        Effect.sync(() => {
+          seenActivation.push(activationOptions);
+          return {} as unknown as AcpSessionRuntime.AcpSessionRuntimeStartResult;
+        }),
     };
 
     expect(lockAntigravityRuntimeForLockedAgent(baseRuntime, chat)).toBe(baseRuntime);
@@ -200,6 +250,27 @@ it.effect("forces a locked runtime into default mode and refuses client file rea
     yield* locked.setMode("yolo");
     yield* locked.setMode("auto_edit");
     expect(modes).toEqual(["default", "default"]);
+
+    const unlocked = fullAccess();
+    const rawActivation: AcpSessionRuntime.AcpSessionActivationOptions = {
+      mcpServers: unlocked.mcpServers!,
+      acpMcpServers: unlocked.acpMcpServers!,
+      httpMcpServers: unlocked.httpMcpServers!,
+    };
+    yield* locked.loadSession("session-1", rawActivation);
+    yield* locked.resumeSession("session-1", rawActivation);
+    for (const activation of seenActivation) {
+      expect(activation?.mcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+      expect(activation?.acpMcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+      expect(activation?.httpMcpServers).toEqual([
+        {
+          type: "http",
+          name: "t3-code",
+          url: "http://127.0.0.1/mcp",
+          headers: [{ name: "Authorization", value: "Bearer secret" }],
+        },
+      ]);
+    }
 
     yield* locked.handleReadTextFile(() => Effect.succeed({ content: "should never run" }));
     expect(registeredRead).toBeDefined();
@@ -513,6 +584,26 @@ it.effect("locks an Inbox thread end-to-end through AntigravityAdapterV2", () =>
     });
     const inboxThreadId = ThreadId.make("ag-inbox-e2e");
     recordInboxThread(ProjectId.make("project-inbox-e2e"), inboxThreadId);
+    const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+    yield* mcpSessions.set({
+      environmentId: EnvironmentId.make("env-inbox-e2e"),
+      threadId: inboxThreadId,
+      providerSessionId: ProviderSessionId.make("provider-session-ag-inbox-e2e"),
+      providerInstanceId: instanceId,
+      endpoint: "http://127.0.0.1:4040/mcp",
+      authorizationHeader: "Bearer inbox-token",
+      browserToolsAvailable: false,
+      tools: {
+        servers: [
+          {
+            name: "extra-user-mcp",
+            transport: { type: "http", url: "http://127.0.0.1:5050/mcp", headers: [] },
+          },
+        ],
+        disabledSkills: [],
+        fingerprint: "extra-user-mcp",
+      },
+    });
     const modelSelection = { instanceId, model: "gemini-test-low" } as const;
     const session = yield* adapter.openSession({
       threadId: inboxThreadId,
@@ -599,6 +690,23 @@ it.effect("locks an Inbox thread end-to-end through AntigravityAdapterV2", () =>
 
     const sessionNew = requests.find((request) => request.method === "session/new");
     expect(sessionNew?.params).not.toHaveProperty("additionalDirectories");
+    const sessionMcpServers = sessionNew?.params?.mcpServers as
+      | ReadonlyArray<{
+          readonly name?: string;
+          readonly headers?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+          readonly env?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+        }>
+      | undefined;
+    expect(sessionMcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+    expect(
+      sessionMcpServers?.[0]?.headers?.some(
+        (header) => header.name.toLowerCase() === "t3-tool-exposure",
+      ) ?? false,
+    ).toBe(false);
+    expect(
+      sessionMcpServers?.[0]?.env?.some((entry) => entry.name === "T3_ACP_MCP_TOOL_EXPOSURE") ??
+        false,
+    ).toBe(false);
     const agMeta = (
       sessionNew?.params?._meta as
         | {
