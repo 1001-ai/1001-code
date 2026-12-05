@@ -387,7 +387,7 @@ it.effect("refuses a runtime archive that reaches outside its folder", () => {
   );
 });
 
-it.effect("cancels a download and leaves no partial file", () =>
+it.effect("cancels a download, keeps partial bytes for resume, and removes them on remove", () =>
   run(
     Effect.gen(function* () {
       const voices = yield* VoiceOutput.VoiceOutput;
@@ -411,6 +411,8 @@ it.effect("cancels a download and leaves no partial file", () =>
         state: "downloadable",
         size: modelBytes.length,
       });
+      expect(yield* listing(where.models)).toEqual(["lantern-f16.gguf.part"]);
+      yield* voices.remove("lantern");
       expect(yield* listing(where.models)).toEqual([]);
     }),
   ),

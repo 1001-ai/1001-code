@@ -115,6 +115,7 @@ function PaneStripPanes(
         <header className={cn(PANE_HEADER_CLASS, isElectron && "drag-region")}>New pane</header>
         <div className="flex min-h-0 flex-1 flex-col">
           <RightPanelEmptyState
+            open
             shortcutsWithin={NEW_PANE_SELECTOR}
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}

@@ -24,25 +24,26 @@ export function userMessageFileLabel(
   return file.source?._tag === "pasted-text" ? resolve(msg("Pasted text")) : file.name;
 }
 
+/** An annotation owns only the screenshot its record names; messages from before structured context matched by file name. */
 export function resolvePreviewAnnotationImage(input: {
   record: Extract<KnownComposerContextRecord, { kind: "preview-annotation" }>;
   recordsById: ReadonlyMap<string, ComposerContextRecord>;
   userImages: ReadonlyArray<ChatImageAttachment>;
-  previewImages: ReadonlyArray<ChatImageAttachment>;
-  annotationRecordIds: ReadonlyArray<string>;
+  legacy: boolean;
 }): ChatImageAttachment | null {
-  const screenshotRecord = input.record.screenshotContextId
-    ? asKnownContextRecord(input.recordsById.get(input.record.screenshotContextId))
-    : undefined;
+  if (input.record.screenshotContextId) {
+    const screenshotRecord = asKnownContextRecord(
+      input.recordsById.get(input.record.screenshotContextId),
+    );
+    return screenshotRecord?.kind === "image"
+      ? (input.userImages.find((image) => image.id === screenshotRecord.attachmentId) ?? null)
+      : null;
+  }
+  if (!input.legacy) return null;
   return (
-    (screenshotRecord?.kind === "image"
-      ? input.userImages.find((image) => image.id === screenshotRecord.attachmentId)
-      : undefined) ??
-    input.previewImages.find(
+    input.userImages.find(
       (image) => image.name === `preview-annotation-${input.record.annotationId}.png`,
-    ) ??
-    input.previewImages[input.annotationRecordIds.indexOf(input.record.contextId)] ??
-    null
+    ) ?? null
   );
 }
 
@@ -62,9 +63,12 @@ export function userMessageAttachmentsOnly(input: {
     (file) => file.downloadable !== false && filePreviewKind(file) === "audio",
   );
   const otherFiles = files.filter((file) => !isVideoAttachment(file) && !audio.includes(file));
+  const hasAnnotationRecord = [...input.context.recordsById.values()].some(
+    (record) => record.kind === "preview-annotation",
+  );
   const images = input.attachments
     .filter(isImageAttachment)
-    .filter((image) => !image.name.startsWith("preview-annotation-"));
+    .filter((image) => !(hasAnnotationRecord && image.name.startsWith("preview-annotation-")));
   const unknown = input.attachments.filter(
     (attachment) => !isImageAttachment(attachment) && !isFileAttachment(attachment),
   );
