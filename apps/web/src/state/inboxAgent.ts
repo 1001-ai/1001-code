@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   createEnvironmentRpcCommand,
   isAtomCommandInterrupted,
@@ -32,6 +32,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
+import { useUiStateStore } from "../uiStateStore";
 import { inboxResetConfirmMessage } from "../components/inboxAgent/inboxResetMenu.logic";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import {
@@ -196,6 +197,11 @@ export function useInboxAgent(project: ScopedProjectRef | null): InboxAgentHandl
   const environmentId = project?.environmentId ?? NO_ENVIRONMENT;
   const threads = useAtomValue(environmentThreadShells.environmentThreadsAtom(environmentId));
   const shell = project === null ? null : findInboxThread(threads, project.projectId);
+  const threadKey =
+    shell === null ? null : scopedThreadKey(scopeThreadRef(environmentId, shell.id));
+  const localLastVisitedAt = useUiStateStore((state) =>
+    threadKey === null ? undefined : state.threadLastVisitedAtById[threadKey],
+  );
   const navigate = useNavigate();
 
   const open = useStableCallback(async () => {
@@ -208,7 +214,7 @@ export function useInboxAgent(project: ScopedProjectRef | null): InboxAgentHandl
 
   return {
     threadId: shell?.id ?? null,
-    status: inboxAgentStatus(shell),
+    status: inboxAgentStatus(shell, localLastVisitedAt),
     unavailableReason: project !== null && shell === null ? INBOX_UNAVAILABLE_REASON : null,
     open,
   };

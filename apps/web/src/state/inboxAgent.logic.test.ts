@@ -26,6 +26,7 @@ const shell = (id: string, fields: Record<string, unknown> = {}) =>
     activityRunStatus: null,
     pendingRuntimeRequest: null,
     openQuestionsAt: null,
+    lastVisitedAt: null,
     ...fields,
   }) as never;
 
@@ -52,9 +53,87 @@ describe("inboxAgent.logic", () => {
         shell("a", { activeRunId: RunId.make("run-1"), activityRunStatus: "waiting" }),
       ),
     ).toBe("waiting");
-    expect(inboxAgentStatus(shell("a", { openQuestionsAt: DateTime.makeUnsafe(1) }))).toBe(
-      "waiting",
+    expect(
+      inboxAgentStatus(
+        shell("a", {
+          openQuestionsAt: DateTime.makeUnsafe(2_000),
+          lastVisitedAt: null,
+        }),
+      ),
+    ).toBe("waiting");
+  });
+
+  it("clears question waiting once the Inbox is visited, while keeping live waits active", () => {
+    const askedAt = DateTime.makeUnsafe(2_000);
+    const beforeAsked = DateTime.makeUnsafe(1_500);
+    const afterAsked = DateTime.makeUnsafe(3_000);
+
+    expect(
+      inboxAgentStatus(shell("a", { openQuestionsAt: askedAt, lastVisitedAt: beforeAsked })),
+    ).toBe("waiting");
+    expect(inboxAgentStatus(shell("a", { openQuestionsAt: askedAt, lastVisitedAt: askedAt }))).toBe(
+      "idle",
     );
+    expect(
+      inboxAgentStatus(shell("a", { openQuestionsAt: askedAt, lastVisitedAt: afterAsked })),
+    ).toBe("idle");
+    expect(
+      inboxAgentStatus(
+        shell("a", {
+          activeRunId: RunId.make("run-1"),
+          openQuestionsAt: askedAt,
+          lastVisitedAt: afterAsked,
+        }),
+      ),
+    ).toBe("running");
+
+    // Live waiting runs and pending runtime requests stay waiting even after visiting.
+    expect(
+      inboxAgentStatus(
+        shell("a", {
+          activityRunStatus: "waiting",
+          lastVisitedAt: afterAsked,
+        }),
+      ),
+    ).toBe("waiting");
+    expect(
+      inboxAgentStatus(
+        shell("a", {
+          pendingRuntimeRequest: { id: "req-1", kind: "user_input", createdAt: askedAt },
+          lastVisitedAt: afterAsked,
+        }),
+      ),
+    ).toBe("waiting");
+  });
+
+  it("uses local visit watermarks only when the server omits lastVisitedAt", () => {
+    const askedAt = DateTime.makeUnsafe(2_000);
+    const beforeIso = DateTime.formatIso(DateTime.makeUnsafe(1_500));
+    const afterIso = DateTime.formatIso(DateTime.makeUnsafe(3_000));
+
+    expect(
+      inboxAgentStatus(
+        shell("a", { openQuestionsAt: askedAt, lastVisitedAt: undefined }),
+        beforeIso,
+      ),
+    ).toBe("waiting");
+    expect(
+      inboxAgentStatus(
+        shell("a", { openQuestionsAt: askedAt, lastVisitedAt: undefined }),
+        afterIso,
+      ),
+    ).toBe("idle");
+
+    // Server visit watermarks (including null / mark-unread rewinds) override local watermarks.
+    expect(
+      inboxAgentStatus(shell("a", { openQuestionsAt: askedAt, lastVisitedAt: null }), afterIso),
+    ).toBe("waiting");
+    expect(
+      inboxAgentStatus(
+        shell("a", { openQuestionsAt: askedAt, lastVisitedAt: DateTime.makeUnsafe(1_500) }),
+        afterIso,
+      ),
+    ).toBe("waiting");
   });
 
   it("restricts only the Inbox's model picker to supported locked-agent providers, and gives only it its placeholder", () => {

@@ -1,3 +1,4 @@
+import { hasUnseenQuestions } from "@t3tools/client-runtime/state/thread-questions";
 import {
   isInboxThreadShell,
   LOCKED_AGENT_DRIVERS,
@@ -29,6 +30,7 @@ export type InboxShell = Pick<
   | "activityRunStatus"
   | "pendingRuntimeRequest"
   | "openQuestionsAt"
+  | "lastVisitedAt"
 >;
 
 /**
@@ -52,12 +54,24 @@ export function findInboxThread<Shell extends InboxShell>(
   return found;
 }
 
-export function inboxAgentStatus(shell: InboxShell | null): InboxAgentStatus {
+export function inboxAgentStatus(
+  shell: InboxShell | null,
+  localLastVisitedAt?: string,
+): InboxAgentStatus {
   if (shell === null) return "idle";
+  // Server visits override local watermarks, including mark-unread rewinds; use local values only on older servers.
+  const lastVisitedAt =
+    shell.lastVisitedAt === undefined
+      ? localLastVisitedAt
+      : shell.lastVisitedAt === null
+        ? undefined
+        : DateTime.formatIso(shell.lastVisitedAt);
+  const openQuestionsAt =
+    shell.openQuestionsAt == null ? null : DateTime.formatIso(shell.openQuestionsAt);
   if (
     shell.activityRunStatus === "waiting" ||
     shell.pendingRuntimeRequest != null ||
-    shell.openQuestionsAt != null
+    hasUnseenQuestions({ openQuestionsAt, lastVisitedAt })
   ) {
     return "waiting";
   }
