@@ -190,6 +190,7 @@ export function makeAntigravityAcpAdapterFlavor(
       );
       const spawnedAt = yield* Clock.currentTimeMillis;
       let profileMcpChecked = profileDirectory === undefined;
+      let sessionId = input.resumeSessionId;
       let stopProfileMcpWait: Deferred.Deferred<void> | undefined;
       const runtime = yield* options
         .withProcess(Scope.close(scope, Exit.void), options.makeRuntime(runtimeInput))
@@ -237,6 +238,7 @@ export function makeAntigravityAcpAdapterFlavor(
               const ready = yield* waitForAntigravityProfileMcpServers(
                 profileDirectory,
                 spawnedAt,
+                sessionId,
               ).pipe(
                 Effect.provideService(FileSystem.FileSystem, options.fileSystem),
                 Effect.provideService(Path.Path, options.path),
@@ -270,6 +272,11 @@ export function makeAntigravityAcpAdapterFlavor(
           },
           start: () =>
             runtime.start().pipe(
+              Effect.tap((started) =>
+                Effect.sync(() => {
+                  sessionId = started.sessionId;
+                }),
+              ),
               Effect.tap(
                 (started) =>
                   options.onSessionStarted?.(started, input.cwd, {

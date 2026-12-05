@@ -13,6 +13,7 @@ import {
   ProviderSessionId,
   ThreadId,
 } from "@t3tools/contracts";
+import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -20,19 +21,25 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import * as TestClock from "effect/testing/TestClock";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
-import { makeAntigravityAdapterV2 } from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
+import {
+  makeAntigravityAcpAdapterFlavor,
+  makeAntigravityAdapterV2,
+} from "../../orchestration-v2/Adapters/AntigravityAdapterV2.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as AntigravityInstallation from "../AntigravityInstallation.ts";
 import { AntigravityDriver } from "../Drivers/AntigravityDriver.ts";
@@ -43,7 +50,10 @@ import {
   resolveAntigravityInstanceDirectories,
   type AntigravityProfile,
 } from "../antigravityAuthSupport.ts";
-import { makeAntigravityAcpRuntime } from "./AntigravityAcpSupport.ts";
+import {
+  makeAntigravityAcpRuntime,
+  waitForAntigravityProfileMcpServers,
+} from "./AntigravityAcpSupport.ts";
 import { readAntigravityChildWork, readAntigravityPendingReply } from "./AntigravityChildWork.ts";
 import { autoApproved, CHILD, makeProfile, ROOT } from "./AntigravityChildWork.testkit.ts";
 import {
@@ -56,6 +66,7 @@ import {
 import {
   migrateLegacyAntigravitySession,
   prepareAntigravitySessionAppDataDir,
+  writeAntigravitySessionSlot,
 } from "./AntigravitySessionSlots.ts";
 import { watchAntigravityPromptOutcome } from "./AntigravityTurnOutcome.ts";
 
@@ -1181,6 +1192,120 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
             expect(spawns).toHaveLength(spawnsBeforeNoLoad + 1);
           }),
         );
+      }),
+  );
+
+  it.effect(
+    "waits for profile MCP readiness in the active session slot instead of shared antigravity-acp",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const profile = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-slot-mcp-" });
+        const sessionId = "66666666-6666-4666-8666-666666666666";
+        const slotId = "77777777-7777-4777-8777-777777777777";
+        const spawnedAt = Date.UTC(2026, 5, 1);
+
+        yield* fs.makeDirectory(path.join(profile, "config"), { recursive: true });
+        yield* fs.writeFileString(
+          path.join(profile, "config", "mcp_config.json"),
+          JSON.stringify({
+            mcpServers: {
+              hub: { command: "x" },
+              off: { command: "x", disabled: true },
+            },
+          }),
+        );
+        yield* fs.makeDirectory(path.join(profile, ANTIGRAVITY_SESSIONS_DIR, slotId), {
+          recursive: true,
+        });
+        yield* writeAntigravitySessionSlot(profile, sessionId, slotId);
+
+        // Fresh shared dir must not satisfy a slotted session while the slot dir is absent.
+        const sharedHubDir = path.join(profile, "antigravity-acp", "mcp", "hub");
+        yield* fs.makeDirectory(sharedHubDir, { recursive: true });
+        yield* fs.utimes(sharedHubDir, spawnedAt / 1000, spawnedAt / 1000);
+
+        const slotHubDir = path.join(profile, ANTIGRAVITY_SESSIONS_DIR, slotId, "mcp", "hub");
+        const firstCheck = yield* Deferred.make<void>();
+        const secondCheck = yield* Deferred.make<void>();
+        const checkedPaths: Array<string> = [];
+        let checks = 0;
+
+        const waitFiber = yield* Effect.forkChild(
+          waitForAntigravityProfileMcpServers(profile, spawnedAt, sessionId).pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              stat: (target) => {
+                checkedPaths.push(target);
+                return fs
+                  .stat(target)
+                  .pipe(
+                    Effect.ensuring(
+                      Deferred.succeed(++checks === 1 ? firstCheck : secondCheck, undefined),
+                    ),
+                  );
+              },
+            }),
+          ),
+        );
+
+        yield* Deferred.await(firstCheck);
+        yield* fs.makeDirectory(slotHubDir, { recursive: true });
+        yield* fs.utimes(slotHubDir, spawnedAt / 1000, spawnedAt / 1000);
+        yield* TestClock.adjust("100 millis");
+        yield* Deferred.await(secondCheck);
+        yield* Fiber.join(waitFiber);
+        expect(checkedPaths).toEqual([slotHubDir, slotHubDir]);
+
+        // Adapter start -> prompt wires the started sessionId to the slot without hitting the timeout.
+        yield* fs.remove(sharedHubDir, { recursive: true, force: true });
+        yield* TestClock.setTime(spawnedAt);
+        const adapterCheckedPaths: Array<string> = [];
+        const calls: Array<string> = [];
+        type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+        const inner = {
+          start: () =>
+            Effect.sync(() => {
+              calls.push("start");
+              return { sessionId };
+            }),
+          prompt: () =>
+            Effect.sync(() => {
+              calls.push("prompt");
+              return { stopReason: "end_turn" };
+            }),
+          cancel: Effect.void,
+        } as unknown as RuntimeService;
+
+        const flavor = makeAntigravityAcpAdapterFlavor({
+          instanceId: ProviderInstanceId.make("antigravity-slot-mcp-test"),
+          random: undefined as never,
+          fileSystem: {
+            ...fs,
+            stat: (target) => {
+              adapterCheckedPaths.push(target);
+              return fs.stat(target);
+            },
+          },
+          path,
+          host: undefined as never,
+          selfInvocation: undefined as never,
+          makeRuntime: () => Effect.succeed(inner),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.undefined,
+          profileDirectory: profile,
+        });
+
+        const runtime = yield* flavor.makeRuntime({
+          cwd: profile,
+          mcpServers: [],
+        } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
+        yield* runtime.start();
+        const result = yield* runtime.prompt({ prompt: [] });
+        expect(result).toEqual({ stopReason: "end_turn" });
+        expect(calls).toEqual(["start", "prompt"]);
+        expect(adapterCheckedPaths).toEqual([slotHubDir]);
       }),
   );
 });
