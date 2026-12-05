@@ -36,6 +36,11 @@ import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { T3_MCP_TOOL_NAMES } from "@t3tools/shared/t3McpToolPresentation";
 import packageJson from "../../../package.json" with { type: "json" };
 import { TOOL_CALL, TOOL_SEARCH } from "../../mcp/McpToolExposure.ts";
+import {
+  ANTIGRAVITY_SHARED_APP_DATA_DIR,
+  antigravityProfileRoot,
+  resolveAntigravitySessionAppDataSegments,
+} from "./AntigravityProfilePaths.ts";
 import { normalizeAntigravitySessionUpdate } from "./AntigravityProtocol.ts";
 
 export interface AntigravityAcpRuntimeInput extends Omit<
@@ -589,7 +594,7 @@ const decodeAntigravityMcpConfig = Schema.decodeEffect(
  * `antigravity-acp/mcp/<server>/` once a server lists its tools; a broken server costs the cap.
  */
 export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravityProfileMcpServers")(
-  function* (profileDirectory: string, spawnedAt: number) {
+  function* (profileDirectory: string, spawnedAt: number, sessionId?: string) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const config = yield* fs
@@ -599,8 +604,18 @@ export const waitForAntigravityProfileMcpServers = Effect.fn("waitForAntigravity
     const names = Object.entries(config.value.mcpServers)
       .filter(([, server]) => server.disabled !== true)
       .map(([name]) => name);
+    if (names.length === 0) return;
+    const appDataSegments =
+      sessionId === undefined
+        ? ([ANTIGRAVITY_SHARED_APP_DATA_DIR] as const)
+        : yield* Effect.promise(async () => {
+            const root = await antigravityProfileRoot(profileDirectory);
+            return root === undefined
+              ? ([ANTIGRAVITY_SHARED_APP_DATA_DIR] as const)
+              : resolveAntigravitySessionAppDataSegments(root, sessionId);
+          });
     const loaded = (name: string) =>
-      fs.stat(path.join(profileDirectory, "antigravity-acp", "mcp", name)).pipe(
+      fs.stat(path.join(profileDirectory, ...appDataSegments, "mcp", name)).pipe(
         Effect.map((info) => Option.exists(info.mtime, (mtime) => mtime.getTime() >= spawnedAt)),
         Effect.orElseSucceed(() => false),
       );
