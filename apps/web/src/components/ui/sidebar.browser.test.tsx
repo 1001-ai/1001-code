@@ -3,8 +3,6 @@ import { expect, it } from "vite-plus/test";
 
 import "~/index.css";
 
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
-import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { render } from "../../../test/render";
 import { SidebarProvider, SidebarTrigger } from "./sidebar";
 
