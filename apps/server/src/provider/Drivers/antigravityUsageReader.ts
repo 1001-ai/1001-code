@@ -523,9 +523,7 @@ export type AntigravityUsageSource =
   | string
   | { readonly root: string; readonly directories: ReadonlyArray<string> };
 
-export function antigravityUsageSourcesKey(
-  sources: ReadonlyArray<AntigravityUsageSource>,
-): string {
+export function antigravityUsageSourcesKey(sources: ReadonlyArray<AntigravityUsageSource>): string {
   return sources
     .map((source) =>
       typeof source === "string"
