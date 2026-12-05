@@ -1,3 +1,4 @@
+import { hasUnseenQuestions } from "@t3tools/client-runtime/state/thread-questions";
 import {
   isInboxThreadShell,
   LOCKED_AGENT_DRIVERS,
@@ -6,6 +7,8 @@ import {
   type ProviderDriverKind,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+
+import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
 
 /** What a row for a project's Inbox shows as a dot. */
 export type InboxAgentStatus = "running" | "waiting" | "idle";
@@ -29,6 +32,7 @@ export type InboxShell = Pick<
   | "activityRunStatus"
   | "pendingRuntimeRequest"
   | "openQuestionsAt"
+  | "lastVisitedAt"
 >;
 
 /**
@@ -52,12 +56,24 @@ export function findInboxThread<Shell extends InboxShell>(
   return found;
 }
 
-export function inboxAgentStatus(shell: InboxShell | null): InboxAgentStatus {
+export function inboxAgentStatus(
+  shell: InboxShell | null,
+  localLastVisitedAt?: string,
+): InboxAgentStatus {
   if (shell === null) return "idle";
+  const serverLastVisitedAt =
+    shell.lastVisitedAt === undefined
+      ? undefined
+      : shell.lastVisitedAt === null
+        ? null
+        : DateTime.formatIso(shell.lastVisitedAt);
+  const lastVisitedAt = resolveThreadLastVisitedAt(serverLastVisitedAt, localLastVisitedAt);
+  const openQuestionsAt =
+    shell.openQuestionsAt == null ? null : DateTime.formatIso(shell.openQuestionsAt);
   if (
     shell.activityRunStatus === "waiting" ||
     shell.pendingRuntimeRequest != null ||
-    shell.openQuestionsAt != null
+    hasUnseenQuestions({ openQuestionsAt, lastVisitedAt })
   ) {
     return "waiting";
   }
