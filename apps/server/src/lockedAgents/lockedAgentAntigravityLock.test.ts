@@ -32,6 +32,8 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -69,6 +71,7 @@ const fullAccess = (): RuntimeInput => ({
     terminal: true,
   },
   additionalDirectories: ["/home/user/attachments", "/home/user/extra"],
+  extraRoots: ["/home/user/linked-repo"],
   sessionSystemPromptAppend: `${PULL_REQUEST_LINKING_INSTRUCTIONS}\n\n${QUESTION_CARD_INSTRUCTIONS}\n\n${REPLY_MARKER_INSTRUCTIONS}`,
   mcpServers: [
     {
@@ -125,6 +128,7 @@ it("gives an Inbox thread its own tools, no shell/file tools or extra MCP server
   expect(locked.clientCapabilities?.fs).toEqual({ readTextFile: false, writeTextFile: false });
   expect(locked.clientCapabilities?.terminal).toBe(false);
   expect(locked).not.toHaveProperty("additionalDirectories");
+  expect(locked).not.toHaveProperty("extraRoots");
   expect(locked).not.toHaveProperty("sessionSystemPromptAppend");
 
   // Only T3's own MCP server stays across every transport list, without deferred tool exposure.
@@ -517,6 +521,19 @@ it("formats Inbox prompts with project memory (and inline instructions on older 
       },
     }),
   ).toBe(`${INBOX_AGENT_INSTRUCTIONS}\n\n<memory>project memory</memory>\n\nWhat changed?`);
+
+  // Native slash commands (e.g. `/compact`) pass through untouched so the runtime recognizes them.
+  expect(
+    lockAntigravityPromptForLockedAgent({
+      text: "/compact",
+      thread: inbox,
+      memory: "<memory>project memory</memory>",
+      initializeResult: {
+        protocolVersion: 1,
+        agentInfo: { name: "antigravity-acp", version: "1.4.1" },
+      },
+    }),
+  ).toBe("/compact");
 });
 
 const layerSession = Layer.mergeAll(
@@ -729,4 +746,307 @@ it.effect("locks an Inbox thread end-to-end through AntigravityAdapterV2", () =>
     const setModeCalls = requests.filter((request) => request.method === "session/set_mode");
     expect(setModeCalls.every((call) => call.params?.modeId === "default")).toBe(true);
   }).pipe(Effect.provide(layerSession), Effect.scoped),
+);
+
+it.effect(
+  "preserves the Antigravity Inbox lock, non-deferred t3-code MCP server, and /compact across resume, load, and compaction",
+  () =>
+    Effect.gen(function* () {
+      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const crypto = yield* SecureRandom.SecureRandom;
+      const mockAgentPath = yield* path.fromFileUrl(
+        new URL("../../scripts/acp-mock-agent.ts", import.meta.url),
+      );
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-inbox-res-" });
+      const extraRoot = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-inbox-ext-" });
+      const logs = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-inbox-res-logs-" });
+      const requestLog = path.join(logs, "requests.ndjson");
+      const fsProbeLog = path.join(logs, "fs-probe.json");
+      const secretFile = path.join(workspace, "secret.txt");
+      yield* fileSystem.writeFileString(secretFile, "TOP_SECRET");
+
+      const instanceId = ProviderInstanceId.make("antigravity");
+      const inboxThreadId = ThreadId.make("ag-inbox-lifecycle");
+      recordInboxThread(ProjectId.make("project-inbox-lifecycle"), inboxThreadId);
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* mcpSessions.set({
+        environmentId: EnvironmentId.make("env-inbox-lifecycle"),
+        threadId: inboxThreadId,
+        providerSessionId: ProviderSessionId.make("provider-session-ag-inbox-lifecycle"),
+        providerInstanceId: instanceId,
+        endpoint: "http://127.0.0.1:4040/mcp",
+        authorizationHeader: "Bearer inbox-token",
+        browserToolsAvailable: false,
+        tools: {
+          servers: [
+            {
+              name: "user-private-mcp",
+              transport: { type: "http", url: "http://127.0.0.1:5050/mcp", headers: [] },
+            },
+          ],
+          disabledSkills: [],
+          fingerprint: "user-private-mcp",
+        },
+      });
+
+      const promptsSent: Array<string> = [];
+      const selfInvocation = yield* resolveSelfInvocation();
+      const makeAdapter = (extraEnv: Record<string, string> = {}) =>
+        makeAntigravityAdapterV2({
+          instanceId,
+          selfInvocation,
+          makeRuntime: (input) =>
+            makeAntigravityAcpRuntime({
+              ...input,
+              childProcessSpawner,
+              spawn: {
+                command: process.execPath,
+                args: [mockAgentPath],
+                cwd: input.cwd,
+                env: {
+                  T3_ACP_ANTIGRAVITY: "1",
+                  T3_ACP_AGENT_VERSION: "1.5.2",
+                  T3_ACP_MCP_HTTP: "1",
+                  T3_ACP_AVAILABLE_COMMANDS: "compact",
+                  T3_ACP_REQUEST_LOG_PATH: requestLog,
+                  T3_ACP_PROMPT_RESPONSE_TEXT: "Inbox ready.",
+                  ...extraEnv,
+                },
+              },
+            }).pipe(
+              Effect.provideService(SecureRandom.SecureRandom, crypto),
+              Effect.map((runtime): AcpSessionRuntime.AcpSessionRuntime["Service"] => ({
+                ...runtime,
+                prompt: (request) =>
+                  Effect.sync(() => {
+                    promptsSent.push(
+                      request.prompt
+                        .filter(
+                          (block): block is Extract<typeof block, { type: "text" }> =>
+                            block.type === "text",
+                        )
+                        .map((block) => block.text)
+                        .join("\n"),
+                    );
+                  }).pipe(Effect.andThen(runtime.prompt(request))),
+              })),
+            ),
+          withProcess: (_stop, task) => task,
+          defaultModel: Effect.undefined,
+        });
+
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: workspace,
+        workspace: { folders: [], extraRoots: [extraRoot] },
+      });
+      const modelSelection = { instanceId, model: "gemini-test-low" } as const;
+      const now = yield* DateTime.now;
+      const makeAppThread = (
+        providerThreadId: ProviderAdapter.ProviderAdapterV2TurnInput["providerThread"]["id"],
+      ) => ({
+        createdBy: "system" as const,
+        creationSource: "server" as const,
+        id: inboxThreadId,
+        projectId: ProjectId.make("project-inbox-lifecycle"),
+        title: "Inbox",
+        providerInstanceId: instanceId,
+        modelSelection,
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        branch: null,
+        worktreePath: null,
+        activeProviderThreadId: providerThreadId,
+        lineage: {
+          parentThreadId: null,
+          relationshipToParent: null,
+          rootThreadId: inboxThreadId,
+        },
+        forkedFrom: null,
+        createdAt: now,
+        updatedAt: now,
+        archivedAt: null,
+        settledOverride: null,
+        settledAt: null,
+        lastVisitedAt: null,
+        deletedAt: null,
+      });
+
+      const makeTurn = (
+        providerThread: ProviderAdapter.ProviderAdapterV2TurnInput["providerThread"],
+        ordinal: number,
+        text: string,
+      ): ProviderAdapter.ProviderAdapterV2TurnInput => ({
+        appThread: makeAppThread(providerThread.id),
+        threadId: inboxThreadId,
+        runId: RunId.make(`run-ag-inbox-lifecycle-${ordinal}`),
+        runOrdinal: ordinal,
+        providerTurnOrdinal: ordinal,
+        attemptId: RunAttemptId.make(`attempt-ag-inbox-lifecycle-${ordinal}`),
+        rootNodeId: NodeId.make(`node-ag-inbox-lifecycle-${ordinal}`),
+        providerThread,
+        message: {
+          createdBy: "user",
+          creationSource: "web",
+          messageId: MessageId.make(`message-ag-inbox-lifecycle-${ordinal}`),
+          text,
+          attachments: [],
+        },
+        modelSelection,
+        runtimePolicy,
+        memory: "<memory>stay concise</memory>",
+      });
+
+      // 1. Initial start, /compact, and post-compaction follow-up turn.
+      const adapter1 = yield* makeAdapter({
+        T3_ACP_CLIENT_FS_PROBE_PATH: secretFile,
+        T3_ACP_CLIENT_FS_PROBE_LOG_PATH: fsProbeLog,
+      });
+      const session1 = yield* adapter1.openSession({
+        threadId: inboxThreadId,
+        providerSessionId: ProviderSessionId.make("provider-session-ag-inbox-lifecycle-1"),
+        modelSelection,
+        runtimePolicy,
+      });
+      const terminals1 = yield* Queue.unbounded<void>();
+      yield* session1.events.pipe(
+        Stream.runForEach((event) =>
+          event.type === "turn.terminal"
+            ? Queue.offer(terminals1, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+      const providerThread1 = yield* session1.ensureThread({
+        threadId: inboxThreadId,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* session1.startTurn(makeTurn(providerThread1, 1, "Status check?"));
+      yield* Queue.take(terminals1);
+      expect(session1.compactThread).toBeDefined();
+      yield* session1.compactThread!(makeTurn(providerThread1, 2, "compact"));
+      yield* Queue.take(terminals1);
+      yield* session1.startTurn(makeTurn(providerThread1, 3, "After compaction?"));
+      yield* Queue.take(terminals1);
+
+      // Client fs/read_text_file and fs/write_text_file callbacks must both be refused.
+      const fsProbeResults = (yield* fileSystem.readFileString(fsProbeLog))
+        .trim()
+        .split("\n")
+        .map(
+          (line) =>
+            JSON.parse(line) as {
+              readonly method?: string;
+              readonly result?: unknown;
+              readonly errorCode?: unknown;
+            },
+        );
+      expect(fsProbeResults.some((probe) => probe.method === "fs/read_text_file")).toBe(true);
+      expect(fsProbeResults.some((probe) => probe.method === "fs/write_text_file")).toBe(true);
+      for (const probe of fsProbeResults) {
+        expect(probe.result).toBeUndefined();
+        expect(probe.errorCode).toBeDefined();
+        expect(JSON.stringify(probe)).not.toContain("TOP_SECRET");
+      }
+
+      // 2. Cold session resume (`session/resume`) on a fresh adapter/process with the native ref.
+      const nativeSessionId = providerThread1.nativeThreadRef?.nativeId;
+      expect(nativeSessionId).toBeDefined();
+      const adapter2 = yield* makeAdapter({ T3_ACP_SESSION_LIFECYCLE: "1" });
+      const session2 = yield* adapter2.openSession({
+        threadId: inboxThreadId,
+        providerSessionId: ProviderSessionId.make("provider-session-ag-inbox-lifecycle-2"),
+        initialNativeThreadId: nativeSessionId!,
+        modelSelection,
+        runtimePolicy,
+      });
+      const terminals2 = yield* Queue.unbounded<void>();
+      yield* session2.events.pipe(
+        Stream.runForEach((event) =>
+          event.type === "turn.terminal"
+            ? Queue.offer(terminals2, undefined).pipe(Effect.asVoid)
+            : Effect.void,
+        ),
+        Effect.forkScoped,
+      );
+      const providerThread2 = yield* session2.ensureThread({
+        threadId: inboxThreadId,
+        existingProviderThread: providerThread1,
+        modelSelection,
+        runtimePolicy,
+      });
+      yield* session2.startTurn(makeTurn(providerThread2, 4, "After resume?"));
+      yield* Queue.take(terminals2);
+
+      // Prompts: /compact stays exact (not wrapped with <memory>); regular turns get memory only.
+      expect(promptsSent[0]).toBe("<memory>stay concise</memory>\n\nStatus check?");
+      expect(promptsSent[1]).toBe("/compact");
+      expect(promptsSent[2]).toBe("<memory>stay concise</memory>\n\nAfter compaction?");
+      expect(promptsSent[3]).toBe("<memory>stay concise</memory>\n\nAfter resume?");
+      for (const prompt of promptsSent) {
+        expect(prompt).not.toContain("<t3_code_instructions>");
+        expect(prompt).not.toContain("delegate_task");
+      }
+
+      const requests = (yield* fileSystem.readFileString(requestLog))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as { method?: string; params?: Record<string, unknown> });
+
+      const sessionSetups = requests.filter(
+        (request) =>
+          request.method === "session/new" ||
+          request.method === "session/resume" ||
+          request.method === "session/load",
+      );
+      expect(sessionSetups.some((request) => request.method === "session/new")).toBe(true);
+      expect(
+        sessionSetups.some(
+          (request) => request.method === "session/resume" || request.method === "session/load",
+        ),
+      ).toBe(true);
+
+      for (const setup of sessionSetups) {
+        expect(setup.params).not.toHaveProperty("additionalDirectories");
+        const servers = setup.params?.mcpServers as
+          | ReadonlyArray<{
+              readonly name?: string;
+              readonly headers?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+              readonly env?: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+            }>
+          | undefined;
+        expect(servers?.map((server) => server.name)).toEqual(["t3-code"]);
+        expect(
+          servers?.[0]?.headers?.some(
+            (header) => header.name.toLowerCase() === "t3-tool-exposure",
+          ) ?? false,
+        ).toBe(false);
+        expect(
+          servers?.[0]?.env?.some((entry) => entry.name === "T3_ACP_MCP_TOOL_EXPOSURE") ?? false,
+        ).toBe(false);
+        const agMeta = (
+          setup.params?._meta as
+            | {
+                antigravity?: {
+                  enabledTools?: ReadonlyArray<string>;
+                  disabledTools?: ReadonlyArray<string>;
+                  eagerMcpServers?: ReadonlyArray<string>;
+                  systemPrompt?: { append?: string };
+                };
+              }
+            | undefined
+        )?.antigravity;
+        expect(agMeta?.enabledTools).toEqual([]);
+        expect(agMeta?.disabledTools).toEqual([...LOCKED_AGENT_ANTIGRAVITY_DISABLED_TOOLS]);
+        expect(agMeta?.eagerMcpServers).toEqual(["t3-code"]);
+        expect(agMeta?.systemPrompt?.append).toBe(INBOX_AGENT_INSTRUCTIONS);
+      }
+
+      const setModeCalls = requests.filter((request) => request.method === "session/set_mode");
+      expect(setModeCalls.every((call) => call.params?.modeId === "default")).toBe(true);
+    }).pipe(Effect.provide(layerSession), Effect.scoped),
 );
