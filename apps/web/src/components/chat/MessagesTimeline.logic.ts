@@ -24,6 +24,7 @@ import {
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import type { LampTranscriptRow } from "../lamp/lampTranscript.logic";
 import { addForkRetainedAssistantReplyEntryIds } from "./retainedAssistantReplies.logic";
+import { isLaunchedThreadItem } from "./launchedThread.logic";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
@@ -2423,9 +2424,11 @@ export function deriveMessagesTimelineRows(
     if (timelineEntry.kind === "event") {
       const previous = nextRows.at(-1);
       if (
-        timelineEntry.projectedItem.item.type === "subagent" &&
         previous?.kind === "event" &&
-        previous.projectedItem.item.type === "subagent" &&
+        ((timelineEntry.projectedItem.item.type === "subagent" &&
+          previous.projectedItem.item.type === "subagent") ||
+          (isLaunchedThreadItem(timelineEntry.projectedItem.item) &&
+            isLaunchedThreadItem(previous.projectedItem.item))) &&
         previous.projectedItem.item.runId === timelineEntry.projectedItem.item.runId &&
         previous.projectedItem.item.providerTurnId ===
           timelineEntry.projectedItem.item.providerTurnId

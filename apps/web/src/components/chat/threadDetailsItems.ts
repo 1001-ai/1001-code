@@ -26,6 +26,7 @@ export const THREAD_DETAILS_ITEMS = [
     defaultVisible: true,
   },
   { id: "boardTasks", label: "Board issues", defaultVisible: true },
+  { id: "launchedThreads", label: "Launched threads", defaultVisible: true },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
   { id: "usage", label: msg("Usage limits"), defaultVisible: true },

@@ -36,6 +36,7 @@ import { ThreadDetailsItemsMenuItems } from "./ThreadDetailsItemsMenu";
 import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import { ThreadDetailsSubagents } from "./ThreadDetailsSubagents";
 import { ThreadDetailsBoardTasks } from "./ThreadDetailsBoardTasks";
+import { ThreadDetailsLaunchedThreads } from "./ThreadDetailsLaunchedThreads";
 import {
   resolveThreadDetailsOrder,
   resolveThreadDetailsVisibility,
@@ -333,6 +334,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
+
+              {density === "full" && !props.draftId && visible.launchedThreads ? (
+                <div
+                  data-thread-details-unit
+                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t"
+                >
+                  <div data-thread-details-block>
+                    <ThreadDetailsLaunchedThreads
+                      environmentId={props.environmentId}
+                      threadId={props.threadId}
+                    />
+                  </div>
+                </div>
+              ) : null}
 
               {density === "full" && !props.draftId && visible.boardTasks ? (
                 <div
