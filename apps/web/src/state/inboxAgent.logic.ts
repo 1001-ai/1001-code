@@ -8,8 +8,6 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
-
 /** What a row for a project's Inbox shows as a dot. */
 export type InboxAgentStatus = "running" | "waiting" | "idle";
 
@@ -61,13 +59,13 @@ export function inboxAgentStatus(
   localLastVisitedAt?: string,
 ): InboxAgentStatus {
   if (shell === null) return "idle";
-  const serverLastVisitedAt =
+  // Server visits override local watermarks, including mark-unread rewinds; use local values only on older servers.
+  const lastVisitedAt =
     shell.lastVisitedAt === undefined
-      ? undefined
+      ? localLastVisitedAt
       : shell.lastVisitedAt === null
-        ? null
+        ? undefined
         : DateTime.formatIso(shell.lastVisitedAt);
-  const lastVisitedAt = resolveThreadLastVisitedAt(serverLastVisitedAt, localLastVisitedAt);
   const openQuestionsAt =
     shell.openQuestionsAt == null ? null : DateTime.formatIso(shell.openQuestionsAt);
   if (
