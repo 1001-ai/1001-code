@@ -16,6 +16,33 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { lockedAgentKindOf } from "./lockedAgentKind.ts";
 
 /**
+ * Whether the calling thread is a locked agent (Inbox or voice agent). Used by `McpHttpServer`'s
+ * deferred listing so locked agents always list their small fixed allowlist directly instead of
+ * intersecting it with `DIRECT_TOOLS` / `PROXY_DIRECT_TOOLS` (which drops every Inbox tool except
+ * `orchestrator_capabilities` and every voice tool).
+ */
+export const makeIsLockedAgent = Effect.gen(function* () {
+  const threads = Option.getOrUndefined(
+    yield* Effect.serviceOption(ThreadManagementService.ThreadManagementService),
+  );
+  const kinds = new Map<ThreadId, LockedAgentKind | null>();
+  return Effect.fnUntraced(function* (threadId: ThreadId | undefined) {
+    if (threadId === undefined) return false;
+    if (isInboxThread(threadId)) return true;
+    if (threads === undefined) return false;
+    let kind = kinds.get(threadId);
+    if (kind === undefined) {
+      const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+      if (shell === null) return false;
+      kind = lockedAgentKindOf(shell);
+      kinds.set(threadId, kind);
+      if (kinds.size > 2_000) kinds.delete(kinds.keys().next().value!);
+    }
+    return kind !== null;
+  });
+});
+
+/**
  * The check behind T3's MCP server for every tool, on lists and calls: a locked agent thread gets
  * its own kind's tools only, no other caller gets the voice agent's, and a thread that cannot be
  * read gets nothing. An Inbox's `t3_thread_send`, `t3_thread_launch` and `inbox_forward` also

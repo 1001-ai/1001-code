@@ -4,6 +4,7 @@ import {
   type ThreadId,
   lockedAgentToolAllowed,
 } from "@t3tools/contracts";
+import { MCP_TOOL_EXPOSURE_HEADER } from "@t3tools/provider-core/server/mcpSession";
 import {
   INBOX_AGENT_INSTRUCTIONS,
   VOICE_AGENT_INSTRUCTIONS,
@@ -121,12 +122,48 @@ function antigravityLockedSessionMeta(
   };
 }
 
+/** Stdio bridge env var that enables deferred-proxy tool exposure; stripped for locked agents. */
+const ACP_MCP_TOOL_EXPOSURE_ENV_KEY = "T3_ACP_MCP_TOOL_EXPOSURE";
+
+function sanitizeLockedT3McpServer(server: EffectAcpSchema.McpServer): EffectAcpSchema.McpServer {
+  if ("headers" in server && Array.isArray(server.headers)) {
+    return {
+      ...server,
+      headers: server.headers.filter(
+        (header) => header.name.toLowerCase() !== MCP_TOOL_EXPOSURE_HEADER,
+      ),
+    };
+  }
+  if ("env" in server && Array.isArray(server.env)) {
+    return {
+      ...server,
+      env: server.env.filter((entry) => entry.name !== ACP_MCP_TOOL_EXPOSURE_ENV_KEY),
+    };
+  }
+  return server;
+}
+
 function keepOnlyT3McpServers(
   servers: ReadonlyArray<EffectAcpSchema.McpServer> | undefined,
 ): ReadonlyArray<EffectAcpSchema.McpServer> | undefined {
   return servers === undefined
     ? undefined
-    : servers.filter((server) => server.name === T3_MCP_SERVER);
+    : servers.filter((server) => server.name === T3_MCP_SERVER).map(sanitizeLockedT3McpServer);
+}
+
+function lockActivationOptions(
+  options: AcpSessionRuntime.AcpSessionActivationOptions | undefined,
+): AcpSessionRuntime.AcpSessionActivationOptions | undefined {
+  if (options === undefined) return undefined;
+  const mcpServers = keepOnlyT3McpServers(options.mcpServers);
+  const acpMcpServers = keepOnlyT3McpServers(options.acpMcpServers);
+  const httpMcpServers = keepOnlyT3McpServers(options.httpMcpServers);
+  return {
+    ...options,
+    ...(mcpServers === undefined ? {} : { mcpServers }),
+    ...(acpMcpServers === undefined ? {} : { acpMcpServers }),
+    ...(httpMcpServers === undefined ? {} : { httpMcpServers }),
+  };
 }
 
 function stripShellMcpEnv(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv | undefined {
@@ -178,14 +215,21 @@ export function lockAntigravityRuntimeInputForLockedAgent<
 
 /**
  * Wraps an Antigravity ACP runtime for a locked agent thread so it stays in `"default"` mode
- * (never `"yolo"` or `"auto_edit"`, so every tool call passes the client permission gate) and
- * refuses any `fs/read_text_file` callback even if the agent calls it unadvertised.
+ * (never `"yolo"` or `"auto_edit"`, so every tool call passes the client permission gate), refuses
+ * any `fs/read_text_file` callback even if the agent calls it unadvertised, and keeps session
+ * load/resume/fork activation options locked to T3's non-deferred MCP server.
  */
 export function lockAntigravityRuntimeForLockedAgent<
   Runtime extends Pick<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
     "setMode" | "handleReadTextFile"
-  >,
+  > &
+    Partial<
+      Pick<
+        AcpSessionRuntime.AcpSessionRuntime["Service"],
+        "loadSession" | "resumeSession" | "forkSession"
+      >
+    >,
 >(runtime: Runtime, thread: LockedThreadRef): Runtime {
   if (lockedKindFor(thread) === null) return runtime;
   return {
@@ -199,6 +243,31 @@ export function lockAntigravityRuntimeForLockedAgent<
           ),
         ),
       ),
+    ...(runtime.loadSession === undefined
+      ? {}
+      : {
+          loadSession: (
+            sessionId: string,
+            activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions,
+          ) => runtime.loadSession!(sessionId, lockActivationOptions(activationOptions)),
+        }),
+    ...(runtime.resumeSession === undefined
+      ? {}
+      : {
+          resumeSession: (
+            sessionId: string,
+            activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions,
+          ) => runtime.resumeSession!(sessionId, lockActivationOptions(activationOptions)),
+        }),
+    ...(runtime.forkSession === undefined
+      ? {}
+      : {
+          forkSession: (
+            sessionId: string,
+            activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions,
+            meta?: Parameters<AcpSessionRuntime.AcpSessionRuntime["Service"]["forkSession"]>[2],
+          ) => runtime.forkSession!(sessionId, lockActivationOptions(activationOptions), meta),
+        }),
   };
 }
 
