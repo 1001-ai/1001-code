@@ -29,6 +29,7 @@ import {
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import { isBoardTaskItem } from "./components/board/boardTaskCard.logic";
+import { isLaunchedThreadItem } from "./components/chat/launchedThread.logic";
 import { isMemoryProposalItem } from "./components/memory/memoryProposal.logic";
 import {
   contextCompactionLabel,
@@ -291,7 +292,8 @@ export function timelineEntryIsPersistentResourceCard(entry: TimelineEntry): boo
     entry.kind === "event" &&
     (PERSISTENT_RESOURCE_V2_ITEM_TYPES.has(entry.projectedItem.item.type) ||
       isMemoryProposalItem(entry.projectedItem.item) ||
-      isBoardTaskItem(entry.projectedItem.item))
+      isBoardTaskItem(entry.projectedItem.item) ||
+      isLaunchedThreadItem(entry.projectedItem.item))
   );
 }
 
@@ -771,7 +773,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     if (
       STANDALONE_V2_ITEM_TYPES.has(item.type) ||
       isMemoryProposalItem(item) ||
-      isBoardTaskItem(item)
+      isBoardTaskItem(item) ||
+      isLaunchedThreadItem(item)
     ) {
       entries.push({
         id: item.id,

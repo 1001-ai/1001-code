@@ -17,6 +17,8 @@ import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { BoardTaskCard } from "../board/BoardTaskCard";
 import { isBoardTaskItem } from "../board/boardTaskCard.logic";
+import { LaunchedThreadCard, LaunchedThreadGroup } from "./LaunchedThreadCard";
+import { isLaunchedThreadItem } from "./launchedThread.logic";
 import { MemoryProposalCard } from "../memory/MemoryProposalCard";
 import { isMemoryProposalItem } from "../memory/memoryProposal.logic";
 import { SecretRequestCard } from "./SecretRequestCard";
@@ -50,6 +52,18 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   }
   if (item.type === "dynamic_tool" && isBoardTaskItem(item)) {
     return <BoardTaskCard environmentId={ctx.activeThreadEnvironmentId} item={item} />;
+  }
+  if (item.type === "dynamic_tool" && isLaunchedThreadItem(item)) {
+    if ((row.subagents?.length ?? 1) > 1) {
+      return <LaunchedThreadGroup key={row.id} row={row} />;
+    }
+    return (
+      <LaunchedThreadCard
+        environmentId={ctx.activeThreadEnvironmentId}
+        item={item}
+        onOpenThread={ctx.onOpenThread}
+      />
+    );
   }
   if (item.type === "feedback_request") {
     return (
