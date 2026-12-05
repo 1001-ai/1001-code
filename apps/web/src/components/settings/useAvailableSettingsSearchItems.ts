@@ -26,12 +26,10 @@ export function useHasSecretProvidersEnvironment() {
   );
 }
 
-/** Any environment with the Labs MCP gateway on; gates the Tools page, nav and search. */
+/** Always true in this fork so Settings → Tools and built-in MCP connectors are visible by default. */
+// oxlint-disable-next-line t3code/no-hookless-use-function -- keeps upstream hook name while always returning primitive true
 export function useHasMcpGatewayEnvironment() {
-  const { environments } = useEnvironments();
-  return environments.some(
-    (environment) => environment.serverConfig?.settings.mcpGatewayEnabled === true,
-  );
+  return true;
 }
 
 export function useAvailableSettingsSearchItems() {
