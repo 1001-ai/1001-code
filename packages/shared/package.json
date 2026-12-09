@@ -743,6 +743,10 @@
       "types": "./src/assistantInsights.ts",
       "import": "./src/assistantInsights.ts"
     },
+    "./hostRequest": {
+      "types": "./src/hostRequest.ts",
+      "import": "./src/hostRequest.ts"
+    },
     "./juiceConnector": {
       "types": "./src/juiceConnector.ts",
       "import": "./src/juiceConnector.ts"
