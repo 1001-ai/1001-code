@@ -199,6 +199,14 @@ import * as TextGenerators from "../src/textGeneration/TextGenerators.ts";
 import * as TriageService from "../src/triage/TriageService.ts";
 import * as UsageLimitSources from "../src/usage/UsageLimitSources.ts";
 import * as UsageService from "../src/usage/UsageService.ts";
+import * as ThreadCost from "../src/usage/ThreadCost.ts";
+import * as TeamCatalog from "../src/teamCatalog/TeamCatalog.ts";
+import * as Board from "../src/board/Board.ts";
+import * as Memory from "../src/memory/Memory.ts";
+import * as AgentsBoard from "../src/agentsBoard/AgentsBoard.ts";
+import * as ProjectMoments from "../src/projectMoments/ProjectMoments.ts";
+import * as VoiceAgent from "../src/voiceAgent/VoiceAgent.ts";
+import * as InboxAgent from "../src/inboxAgent/InboxAgent.ts";
 import * as VcsAutomaticFetchInterval from "../src/vcs/VcsAutomaticFetchInterval.ts";
 import * as VcsProcess from "../src/vcs/VcsProcess.ts";
 import * as VcsProvisioningService from "../src/vcs/VcsProvisioningService.ts";
@@ -1370,6 +1378,14 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
         Layer.mock(ThreadSearch.ThreadSearch)({}),
         Layer.mock(UsageService.UsageService)({}),
+        Layer.mock(ThreadCost.ThreadCost)({}),
+        Layer.mock(TeamCatalog.TeamCatalog)({}),
+        Layer.mock(Board.Board)({}),
+        Layer.mock(Memory.Memory)({}),
+        Layer.mock(AgentsBoard.AgentsBoard)({}),
+        Layer.mock(ProjectMoments.ProjectMoments)({}),
+        Layer.mock(VoiceAgent.VoiceAgent)({}),
+        Layer.mock(InboxAgent.InboxAgent)({ isInboxThread: () => false }),
         Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
         Layer.mock(WorkspaceEntries.WorkspaceEntries)({
           list: () =>
