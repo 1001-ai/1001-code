@@ -30,15 +30,19 @@ import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import {
   buildInboxAgentDigest,
   inboxAgentDigestSinceMs,
+  readInboxRunSummary,
   withInboxAgentDigestRecord,
 } from "./inboxAgentDigest.ts";
 import { inboxThreadOf, inboxThreads, isInboxThread } from "./inboxAgentThreads.ts";
 import {
   INBOX_WAKE_CREATED_BY,
   INBOX_WAKE_CREATION_SOURCE,
+  INBOX_WAKE_LOOKBACK_MS,
   type InboxStableMove,
+  type InboxWakeEvent,
   InboxWakeState,
   emptyInboxWakeState,
+  inboxReadTargetThreadId,
   inboxWakeEvents,
   inboxWakeText,
   inboxWakeTiming,
@@ -46,8 +50,10 @@ import {
   lastInboxWakeMs,
   prunedInboxWakeState,
   publishInboxWakeState,
+  withInboxReportedKeys,
   withInboxStableCheck,
   withInboxTaskCompletion,
+  withInboxThreadRead,
   withInboxWake,
 } from "./inboxAgentWake.ts";
 import {
@@ -75,10 +81,9 @@ type Input =
   | { readonly _tag: "stable"; readonly check: StableCheck };
 
 /**
- * Wakes a project's Inbox with a short note when, in another of its threads, a question starts
- * waiting, a pull request is merged or an agent completes a Board task, or when the project's
- * `stable` tag moves (see `inboxWakeTiming`). Events, ticks and tag checks are handled one at a
- * time, so the state needs no lock; only the tag's git reads run beside them.
+ * Wakes a project's Inbox on waiting questions, finished runs with an answer, merged pull
+ * requests, completed Board tasks and `stable` tag moves (see `inboxWakeTiming`). Events, ticks
+ * and tag checks are serialized so the state needs no lock; only the tag's git reads run beside.
  */
 const watch = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
@@ -119,10 +124,31 @@ const watch = Effect.gen(function* () {
     publishInboxWakeState(state);
     return save;
   };
+  if (loaded?._tag === "Some" && loaded.value.runFinishedSinceMs === undefined) {
+    yield* save;
+  }
 
   // Threads that changed since the last tick, and per project when news was first seen.
   const changedThreads = new Set<ThreadId>();
   const firstSeen = new Map<ProjectId, number>();
+
+  const recordInboxRead = (
+    event: Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }>,
+  ): Effect.Effect<void> => {
+    const targetThreadId = inboxReadTargetThreadId(event.payload, environmentId);
+    if (
+      targetThreadId === null ||
+      targetThreadId === event.threadId ||
+      isInboxThread(targetThreadId)
+    ) {
+      return Effect.void;
+    }
+    const next = withInboxThreadRead(state, {
+      threadId: targetThreadId,
+      atMs: DateTime.toEpochMillis(event.occurredAt),
+    });
+    return next === state ? Effect.void : update(next);
+  };
 
   const recordTask = Effect.fnUntraced(
     function* (event: Extract<OrchestrationV2DomainEvent, { readonly type: "turn-item.updated" }>) {
@@ -159,7 +185,13 @@ const watch = Effect.gen(function* () {
 
   // Per event, so no span: the stream carries every event of every thread.
   const onEvent = (event: OrchestrationV2DomainEvent): Effect.Effect<void> => {
-    if (isInboxThread(event.threadId)) return Effect.void;
+    if (isInboxThread(event.threadId)) {
+      return event.type === "turn-item.updated" &&
+        event.payload.type === "dynamic_tool" &&
+        event.payload.status === "completed"
+        ? recordInboxRead(event)
+        : Effect.void;
+    }
     switch (event.type) {
       case "turn-item.updated":
         // A waiting card is a question the shell shows as a pending request.
@@ -169,6 +201,11 @@ const watch = Effect.gen(function* () {
           : Effect.void;
       case "message.updated":
         if (event.payload.role === "assistant" && !event.payload.streaming) {
+          changedThreads.add(event.threadId);
+        }
+        return Effect.void;
+      case "run.updated":
+        if (event.payload.status === "completed") {
           changedThreads.add(event.threadId);
         }
         return Effect.void;
@@ -197,6 +234,8 @@ const watch = Effect.gen(function* () {
         inboxThreadId,
         tasks: state.tasks,
         reported: state.reported,
+        inboxReadAt: state.inboxReadAt,
+        runFinishedSinceMs: state.runFinishedSinceMs,
         sinceMs: state.startedAtMs,
         nowMs,
       });
@@ -217,6 +256,7 @@ const watch = Effect.gen(function* () {
       inbox.latestUserAuthoredMessageAt == null
         ? state.startedAtMs
         : DateTime.toEpochMillis(inbox.latestUserAuthoredMessageAt);
+    const wakeSinceMs = Math.max(state.startedAtMs, userMs);
     const { threads: shells } = yield* threads.getShellSnapshot({ projectId });
     const events = inboxWakeEvents({
       shells,
@@ -225,8 +265,10 @@ const watch = Effect.gen(function* () {
       tasks: state.tasks,
       stableMoves: state.stableMoves,
       reported: state.reported,
+      inboxReadAt: state.inboxReadAt,
+      runFinishedSinceMs: state.runFinishedSinceMs,
       // What the user's own message already showed them is not news.
-      sinceMs: Math.max(state.startedAtMs, userMs),
+      sinceMs: wakeSinceMs,
       nowMs,
     });
     if (events.length === 0) return "nothing" as const;
@@ -236,6 +278,63 @@ const watch = Effect.gen(function* () {
       Math.min(...events.map((event) => event.atMs)) - 1,
     );
     const digest = yield* buildInboxAgentDigest({ inbox, sinceMs, untilMs: nowMs });
+    const digestSummaries = new Map<ThreadId, string>();
+    for (const entry of digest.entries) {
+      if (
+        entry.kind === "run-finished" &&
+        entry.detail !== undefined &&
+        entry.detail !== "stopped" &&
+        !digestSummaries.has(entry.threadId)
+      ) {
+        digestSummaries.set(entry.threadId, entry.detail);
+      }
+    }
+    const shellsById = new Map(shells.map((shell) => [shell.id, shell]));
+    const fromMs = Math.max(wakeSinceMs, nowMs - INBOX_WAKE_LOOKBACK_MS);
+    const finalEvents: InboxWakeEvent[] = [];
+    const skippedEmpty: Array<readonly [string, number]> = [];
+    for (const event of events) {
+      if (event.kind !== "run-finished") {
+        finalEvents.push(event);
+        continue;
+      }
+      const shell = shellsById.get(event.threadId);
+      let summary = digestSummaries.get(event.threadId) ?? null;
+      if (summary === null && shell?.latestRunId != null) {
+        summary = yield* readInboxRunSummary(threads, event.threadId, shell.latestRunId);
+      }
+      const openPr = shell?.pullRequests?.find(
+        (link) =>
+          link.source !== "stack-dismissed" &&
+          link.snapshot?.state !== "merged" &&
+          Date.parse(link.linkedAt) > fromMs,
+      );
+      const prText =
+        openPr === undefined
+          ? null
+          : openPr.snapshot === null
+            ? openPr.url
+            : `${openPr.url} ${openPr.snapshot.title}`;
+      const detail =
+        summary !== null
+          ? openPr !== undefined && !summary.includes(openPr.url)
+            ? `${summary} (${openPr.url})`
+            : summary
+          : prText !== null
+            ? `opened ${prText}`
+            : null;
+      if (detail === null) {
+        skippedEmpty.push([event.key, event.atMs]);
+        continue;
+      }
+      finalEvents.push({ ...event, detail });
+    }
+    if (finalEvents.length === 0) {
+      if (skippedEmpty.length > 0) {
+        yield* update(prunedInboxWakeState(withInboxReportedKeys(state, skippedEmpty), nowMs));
+      }
+      return "nothing" as const;
+    }
     const context = withInboxAgentDigestRecord(undefined, digest);
     const id = `inbox-wake:${inboxThreadId}:${nowMs}`;
     yield* threads.dispatch({
@@ -243,7 +342,7 @@ const watch = Effect.gen(function* () {
       commandId: CommandId.make(id),
       threadId: inboxThreadId,
       messageId: MessageId.make(id),
-      text: inboxWakeText(events, environmentId),
+      text: inboxWakeText(finalEvents, environmentId),
       ...(context === undefined ? {} : { context }),
       attachments: [],
       dispatchMode: { type: "queue_after_active" },
@@ -252,11 +351,14 @@ const watch = Effect.gen(function* () {
     });
     yield* update(
       prunedInboxWakeState(
-        withInboxWake(state, { projectId, events, nowMs, messageId: id }),
+        withInboxReportedKeys(
+          withInboxWake(state, { projectId, events: finalEvents, nowMs, messageId: id }),
+          skippedEmpty,
+        ),
         nowMs,
       ),
     );
-    yield* Effect.logInfo("Woke the project's Inbox.", { projectId, events: events.length });
+    yield* Effect.logInfo("Woke the project's Inbox.", { projectId, events: finalEvents.length });
     return "woken" as const;
   });
 

@@ -14,6 +14,7 @@ import {
   type OrchestrationV2Command,
   type OrchestrationV2ThreadShell,
   type ProjectId,
+  type RunId,
   type ThreadId,
   inboxAgentDigestOf,
 } from "@t3tools/contracts";
@@ -292,6 +293,35 @@ export function inboxRunSummaryThreads(digest: InboxAgentDigest): ReadonlyArray<
   return [...new Set(threadIds)].slice(0, RUN_SUMMARY_MAX_THREADS);
 }
 
+/** The first non-empty line of a finished run's last assistant answer, or null. */
+export const readInboxRunSummary = (
+  threads: ThreadManagementService.ThreadManagementService["Service"],
+  threadId: ThreadId,
+  runId: RunId,
+): Effect.Effect<string | null> =>
+  threads
+    .getThreadRecords(threadId, ["messages"], {
+      messageRoles: ["assistant"],
+      messageRunIds: [runId],
+    })
+    .pipe(
+      Effect.map(({ messages }) => {
+        const finished = messages
+          .filter((message) => !message.streaming)
+          .toSorted(
+            (left, right) =>
+              DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+          );
+        for (const message of finished) {
+          const line = inboxRunSummaryLine(message.text);
+          if (line !== null) return line;
+        }
+        return null;
+      }),
+      Effect.orElseSucceed(() => null),
+      Effect.catchDefect(() => Effect.succeed(null)),
+    );
+
 /**
  * The project's digest for `inbox` in (`sinceMs`, `untilMs`], with the first line of each finished
  * run's last answer, read from that run's assistant messages only.
@@ -320,25 +350,11 @@ export const buildInboxAgentDigest = Effect.fn("InboxAgent.buildDigest")(functio
     (threadId) => {
       const runId = runIds.get(threadId) ?? null;
       if (runId === null) return Effect.void;
-      return threads
-        .getThreadRecords(threadId, ["messages"], {
-          messageRoles: ["assistant"],
-          messageRunIds: [runId],
-        })
-        .pipe(
-          Effect.map(({ messages }) => {
-            const last = messages
-              .filter((message) => !message.streaming)
-              .toSorted(
-                (left, right) =>
-                  DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
-              )[0];
-            const line = last === undefined ? null : inboxRunSummaryLine(last.text);
-            if (line !== null) summaries.set(threadId, line);
-          }),
-          Effect.orElseSucceed(() => undefined),
-          Effect.catchDefect(() => Effect.void),
-        );
+      return readInboxRunSummary(threads, threadId, runId).pipe(
+        Effect.map((line) => {
+          if (line !== null) summaries.set(threadId, line);
+        }),
+      );
     },
     { concurrency: 4, discard: true },
   );

@@ -3,11 +3,13 @@ import {
   INBOX_AGENT_DIGEST_DETAIL_MAX_LENGTH,
   INBOX_AGENT_DIGEST_TITLE_MAX_LENGTH,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
   ProjectId,
   ThreadId,
   isListedThreadLineage,
 } from "@t3tools/contracts";
 import { inboxAgentPlainText } from "@t3tools/provider-core/server/runtimeInstructions";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -16,8 +18,8 @@ import { isInboxThread } from "./inboxAgentThreads.ts";
 
 /**
  * When the server wakes a project's Inbox on its own: a question starts waiting for the user, a
- * pull request is merged or an agent completes a Board task in another thread of the project, or
- * the project's `stable` tag moves to a new build.
+ * listed thread finishes a run with an answer, a pull request is merged or an agent completes a
+ * Board task in another thread of the project, or the project's `stable` tag moves to a new build.
  * Everything here is pure; `InboxWakeWatch` does the reading, writing and dispatching.
  */
 
@@ -34,7 +36,8 @@ const MIN_INTERVAL_MS = 2 * 60_000;
 export const INBOX_WAKE_DAILY_CAP = 40;
 const DAY_MS = 24 * 60 * 60_000;
 /** Older events are never reported, so a long-stopped server does not wake with old news. */
-const LOOKBACK_MS = DAY_MS;
+export const INBOX_WAKE_LOOKBACK_MS = DAY_MS;
+const LOOKBACK_MS = INBOX_WAKE_LOOKBACK_MS;
 /** The digest reads completed tasks back to the user's previous message; a week is plenty. */
 const TASK_KEEP_MS = 7 * DAY_MS;
 const MAX_WAKE_LINES = 10;
@@ -74,8 +77,12 @@ export const InboxWakeState = Schema.Struct({
   version: Schema.Literal(2),
   /** Events from before the first start are old news. */
   startedAtMs: Schema.Number,
+  /** Runs finished before this feature started are old news. Absent in older state files. */
+  runFinishedSinceMs: Schema.optional(Schema.Number),
   /** Each reported event's key, with the event's time. */
   reported: Schema.Record(Schema.String, Schema.Number),
+  /** Per non-Inbox thread id, when an Inbox last read it via `t3_thread_read`. */
+  inboxReadAt: Schema.optional(Schema.Record(Schema.String, Schema.Number)),
   /** Per project id, when it was woken in the last day. */
   wakes: Schema.Record(Schema.String, Schema.Array(Schema.Number)),
   tasks: Schema.Array(InboxTaskCompletion),
@@ -88,7 +95,9 @@ export type InboxWakeState = typeof InboxWakeState.Type;
 export const emptyInboxWakeState = (nowMs: number): InboxWakeState => ({
   version: 2,
   startedAtMs: nowMs,
+  runFinishedSinceMs: nowMs,
   reported: {},
+  inboxReadAt: {},
   wakes: {},
   tasks: [],
   stable: {},
@@ -100,6 +109,11 @@ export function prunedInboxWakeState(state: InboxWakeState, nowMs: number): Inbo
   const reported = Object.fromEntries(
     Object.entries(state.reported).filter(([, atMs]) => nowMs - atMs < LOOKBACK_MS + DAY_MS),
   );
+  const inboxReadAt = Object.fromEntries(
+    Object.entries(state.inboxReadAt ?? {}).filter(
+      ([, atMs]) => nowMs - atMs < LOOKBACK_MS + DAY_MS,
+    ),
+  );
   const wakes = Object.fromEntries(
     Object.entries(state.wakes)
       .map(([projectId, times]) => [projectId, times.filter((ms) => nowMs - ms < DAY_MS)] as const)
@@ -107,7 +121,73 @@ export function prunedInboxWakeState(state: InboxWakeState, nowMs: number): Inbo
   );
   const tasks = state.tasks.filter((task) => nowMs - task.atMs < TASK_KEEP_MS);
   const stableMoves = state.stableMoves.filter((move) => nowMs - move.atMs < TASK_KEEP_MS);
-  return { ...state, reported, wakes, tasks, stableMoves };
+  return {
+    ...state,
+    runFinishedSinceMs: state.runFinishedSinceMs ?? nowMs,
+    reported,
+    inboxReadAt,
+    wakes,
+    tasks,
+    stableMoves,
+  };
+}
+
+/** Remembers when an Inbox read a thread, so a run it already read does not wake it again. */
+export function withInboxThreadRead(
+  state: InboxWakeState,
+  read: { readonly threadId: ThreadId; readonly atMs: number },
+): InboxWakeState {
+  const existing = state.inboxReadAt?.[read.threadId];
+  if (existing !== undefined && existing >= read.atMs) return state;
+  return {
+    ...state,
+    inboxReadAt: {
+      ...state.inboxReadAt,
+      [read.threadId]: read.atMs,
+    },
+  };
+}
+
+/** Marks skipped event keys reported without counting a wake. */
+export function withInboxReportedKeys(
+  state: InboxWakeState,
+  entries: ReadonlyArray<readonly [string, number]>,
+): InboxWakeState {
+  if (entries.length === 0) return state;
+  return {
+    ...state,
+    reported: {
+      ...state.reported,
+      ...Object.fromEntries(entries),
+    },
+  };
+}
+
+/** The local thread id an Inbox just read via `t3_thread_read`, or null. */
+export function inboxReadTargetThreadId(
+  item: OrchestrationV2TurnItem,
+  environmentId?: EnvironmentId,
+): ThreadId | null {
+  if (item.type !== "dynamic_tool" || item.status !== "completed") return null;
+  if (resolveT3McpToolId(item.toolName) !== "t3_thread_read") return null;
+  if (typeof item.input !== "object" || item.input === null) return null;
+  const raw = item.input as Record<string, unknown>;
+  const args =
+    typeof raw.arguments === "object" &&
+    raw.arguments !== null &&
+    (typeof raw.tool === "string" || typeof raw.tool_id === "string")
+      ? (raw.arguments as Record<string, unknown>)
+      : raw;
+  if (
+    environmentId !== undefined &&
+    typeof args.environmentId === "string" &&
+    args.environmentId !== environmentId
+  ) {
+    return null;
+  }
+  return typeof args.threadId === "string" && args.threadId.trim() !== ""
+    ? ThreadId.make(args.threadId)
+    : null;
 }
 
 /** Adds a completed task once; the same tool item updated again is not a second completion. */
@@ -215,7 +295,12 @@ export function isInboxReportedThread(
 
 export interface InboxWakeEvent {
   readonly key: string;
-  readonly kind: "question" | "pull-request-merged" | "task-completed" | "stable-moved";
+  readonly kind:
+    | "question"
+    | "pull-request-merged"
+    | "task-completed"
+    | "run-finished"
+    | "stable-moved";
   readonly threadId: ThreadId;
   readonly title: string;
   readonly atMs: number;
@@ -228,6 +313,12 @@ type WakeShell = Pick<
   | "projectId"
   | "title"
   | "lineage"
+  | "status"
+  | "activeRunId"
+  | "latestRunId"
+  | "latestRunCompletedAt"
+  | "latestRunBackgroundWake"
+  | "lastVisitedAt"
   | "openQuestionsAt"
   | "pendingRuntimeRequest"
   | "pullRequests"
@@ -245,6 +336,8 @@ export function inboxWakeEvents(input: {
   readonly tasks: ReadonlyArray<InboxTaskCompletion>;
   readonly stableMoves?: ReadonlyArray<InboxStableMove>;
   readonly reported: Readonly<Record<string, number>>;
+  readonly inboxReadAt?: Readonly<Record<string, number>> | undefined;
+  readonly runFinishedSinceMs?: number | undefined;
   readonly sinceMs: number;
   readonly nowMs: number;
 }): ReadonlyArray<InboxWakeEvent> {
@@ -280,6 +373,35 @@ export function inboxWakeEvents(input: {
         detail:
           request.kind === "user_input" ? "asks the user a question" : "waits for an approval",
       });
+    }
+    const hasWaitingQuestion =
+      shell.openQuestionsAt != null || (request != null && request.kind !== "auth_refresh");
+    if (
+      !hasWaitingQuestion &&
+      shell.status === "completed" &&
+      shell.activeRunId === null &&
+      shell.latestRunId !== null &&
+      shell.latestRunCompletedAt != null &&
+      shell.latestRunBackgroundWake !== true
+    ) {
+      const completedAtMs = DateTime.toEpochMillis(shell.latestRunCompletedAt);
+      const visitedAtMs =
+        shell.lastVisitedAt == null ? null : DateTime.toEpochMillis(shell.lastVisitedAt);
+      const readAtMs = input.inboxReadAt?.[shell.id];
+      const runSinceMs = input.runFinishedSinceMs ?? input.sinceMs;
+      if (
+        completedAtMs > runSinceMs &&
+        (visitedAtMs === null || visitedAtMs < completedAtMs) &&
+        (readAtMs === undefined || readAtMs < completedAtMs)
+      ) {
+        add({
+          ...base,
+          key: `run:${shell.id}:${shell.latestRunId}`,
+          kind: "run-finished",
+          atMs: completedAtMs,
+          detail: "finished with an answer",
+        });
+      }
     }
     for (const link of shell.pullRequests ?? []) {
       const snapshot = link.snapshot;
@@ -375,6 +497,7 @@ const KIND_TEXT: Record<InboxWakeEvent["kind"], string> = {
   question: "Waiting for you",
   "pull-request-merged": "Pull request merged",
   "task-completed": "Task completed",
+  "run-finished": "Finished",
   "stable-moved": "New build",
 };
 
