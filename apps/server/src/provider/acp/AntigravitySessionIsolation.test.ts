@@ -29,6 +29,7 @@ import { HttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 import * as EffectAcpErrors from "effect-acp/errors";
@@ -668,6 +669,7 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
           Effect.provide(
             Layer.mock(AntigravityInstallation.AntigravityInstallation)({
               managedDirectory: root,
+              supported: true,
               state: Effect.succeed({
                 driver: ProviderDriverKind.make("antigravity"),
                 operationId: null,
@@ -679,6 +681,11 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
                 canRemove: false,
                 message: null,
               }),
+              changes: Stream.empty,
+              latestVersion: Effect.succeed(null),
+              latestVersionChanges: Stream.empty,
+              checkForUpdate: Effect.void,
+              fetchChannelVersion: Effect.succeed(null),
               compatibility: (version) =>
                 Effect.succeed(
                   version === "1.4.5"

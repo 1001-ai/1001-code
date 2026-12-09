@@ -23,6 +23,7 @@ import {
   usePrimarySettings,
 } from "../../hooks/useSettings";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { cn } from "../../lib/utils";
 import { useThreadCostEstimate, useThreadTurnSubagents } from "../../state/threadCost";
@@ -88,6 +89,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
     setLastVisible(visible);
     setAnimating(!reduceMotion);
   }
+  const formattingLocale = useFormattingLocale();
   const threadId = visible || animating ? props.threadId : null;
   const subagents = useThreadTurnSubagents(props.environmentId, threadId);
   const cost = useThreadCostEstimate(props.environmentId, threadId);
@@ -164,7 +166,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
             : null}
           {context ? (
             <StatusItem
-              label={`Context window: ${contextUsed !== null ? `${contextUsed}% used` : `${formatContextWindowTokens(context.usedTokens)} tokens used`}`}
+              label={`Context window: ${contextUsed !== null ? `${contextUsed}% used` : `${formatContextWindowTokens(context.usedTokens, formattingLocale)} tokens used`}`}
               tooltip={<ContextTooltip usage={context} />}
             >
               <StatusMeter
@@ -174,7 +176,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
                 value={
                   contextUsed !== null
                     ? `${contextUsed}% used`
-                    : `${formatContextWindowTokens(context.usedTokens)} used`
+                    : `${formatContextWindowTokens(context.usedTokens, formattingLocale)} used`
                 }
               />
             </StatusItem>
@@ -445,6 +447,7 @@ function LimitsTooltip({
 }
 
 function ContextTooltip({ usage }: { readonly usage: ContextWindowSnapshot }) {
+  const formattingLocale = useFormattingLocale();
   const threshold = usage.autoCompactThreshold ?? null;
   return (
     <>
@@ -452,7 +455,7 @@ function ContextTooltip({ usage }: { readonly usage: ContextWindowSnapshot }) {
         Context:{" "}
         {usage.usedPercentage != null
           ? `${Math.round(usage.usedPercentage)}% used`
-          : `${formatContextWindowTokens(usage.usedTokens)} tokens used`}
+          : `${formatContextWindowTokens(usage.usedTokens, formattingLocale)} tokens used`}
       </span>
       {usage.maxTokens != null && usage.maxTokens > 0 ? (
         <span className="text-muted-foreground">
