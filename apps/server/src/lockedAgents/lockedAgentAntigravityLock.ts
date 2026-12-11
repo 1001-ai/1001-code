@@ -228,7 +228,7 @@ export function lockAntigravityRuntimeForLockedAgent<
     Partial<
       Pick<
         AcpSessionRuntime.AcpSessionRuntime["Service"],
-        "loadSession" | "resumeSession" | "forkSession"
+        "newSession" | "loadSession" | "resumeSession" | "forkSession"
       >
     >,
 >(runtime: Runtime, thread: LockedThreadRef): Runtime {
@@ -244,6 +244,12 @@ export function lockAntigravityRuntimeForLockedAgent<
           ),
         ),
       ),
+    ...(runtime.newSession === undefined
+      ? {}
+      : {
+          newSession: (activationOptions?: AcpSessionRuntime.AcpSessionActivationOptions) =>
+            runtime.newSession!(lockActivationOptions(activationOptions)),
+        }),
     ...(runtime.loadSession === undefined
       ? {}
       : {
