@@ -20,9 +20,13 @@ import { HttpBody, HttpClient, HttpRouter } from "effect/http";
 import { INBOX_FORWARD_NOT_TEAMMATE } from "../inboxAgent/inboxAgentForward.ts";
 import {
   INBOX_LAUNCH_NEEDS_WORKTREE,
+  INBOX_LAUNCH_NOT_ALLOWED,
+  INBOX_SEND_LOOP,
+  INBOX_SEND_NOT_ALLOWED,
   INBOX_SEND_OTHER_PROJECT,
 } from "../inboxAgent/inboxAgentSend.ts";
-import { recordInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
+import { recordInboxThread, replaceInboxThreads } from "../inboxAgent/inboxAgentThreads.ts";
+import { INBOX_WAKE_CREATED_BY, INBOX_WAKE_CREATION_SOURCE } from "../inboxAgent/inboxAgentWake.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -73,6 +77,7 @@ const probe = (name: string) =>
     parameters: Schema.Struct({
       threadId: Schema.optional(Schema.String),
       message: Schema.optional(Schema.String),
+      mode: Schema.optional(Schema.String),
       commentId: Schema.optional(Schema.String),
       workspaceStrategy: Schema.optional(Schema.Unknown),
     }),
@@ -358,6 +363,221 @@ it.effect(
           "tool_call",
           "tool_search",
         ]);
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "allows Inbox sends and launches in internal agent-started turns while refusing wakes, Linear comments, and loops",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const SCRATCH = ThreadId.make("thread-scratch");
+        const OTHER_INBOX = ThreadId.make("thread-other-inbox");
+        const scopeFor = (threadId: ThreadId): McpInvocationContext.McpThreadInvocationScope => ({
+          environmentId,
+          requestNamespace: threadId,
+          thread: {
+            threadId,
+            providerSessionId: threadId,
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          },
+          client: undefined,
+          capabilities: new Set(["orchestration", "pull-requests"]),
+          issuedAt: 1,
+        });
+        const shells = new Map([
+          [CHAT, liveThreadShell(CHAT, { activeRunId: null })],
+          [INBOX, liveThreadShell(INBOX)],
+          [
+            SCRATCH,
+            {
+              ...liveThreadShell(SCRATCH, { activeRunId: null }),
+              projectId: ProjectId.make("project-scratch"),
+            },
+          ],
+          [
+            OTHER_INBOX,
+            {
+              ...liveThreadShell(OTHER_INBOX, { activeRunId: null }),
+              projectId: ProjectId.make("project-other"),
+            },
+          ],
+          [
+            ELSEWHERE,
+            {
+              ...liveThreadShell(ELSEWHERE, { activeRunId: null }),
+              projectId: ProjectId.make("project-other"),
+            },
+          ],
+        ]);
+        replaceInboxThreads(
+          new Map([
+            [ProjectId.make("project:mcp-test"), INBOX],
+            [ProjectId.make("project-other"), OTHER_INBOX],
+          ]),
+        );
+        const userMessageId = MessageId.make("message-inbox-trigger");
+        let activeMessage: Record<string, unknown> = {
+          id: userMessageId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: SCRATCH,
+        };
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(
+            McpHttpServer.toolkitRegistration(NamedToolkit, namedHandlers),
+            McpHttpServer.layerLockedAgentToolGate,
+          ),
+        ).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.mock(McpSessionRegistry.McpSessionRegistry)({
+              resolve: (token) =>
+                Effect.succeed(token === "" ? undefined : scopeFor(ThreadId.make(token))),
+            }),
+          ),
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                getThreadShell: (threadId) => Effect.succeed(shells.get(threadId) ?? null),
+                getThreadRecords: () =>
+                  Effect.succeed({
+                    runs: [{ id: RunId.make("run:mcp-test"), userMessageId }],
+                    messages: [activeMessage],
+                  } as never),
+              }),
+              Layer.mock(GitManager.GitManager)({}),
+              Layer.mock(ProjectService.ProjectService)({}),
+              Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
+              Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(PullRequestService.PullRequestService)({
+                servesProject: () => Effect.succeed(false),
+              }),
+              Layer.mock(Orchestrator.OrchestratorV2)({}),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getThreadShell: () => Effect.succeed(null),
+              }),
+              NodeServices.layer,
+              NodeCrypto.layer,
+            ),
+          ),
+        );
+        yield* HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+          Layer.build,
+        );
+        const httpClient = yield* HttpClient.HttpClient;
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${INBOX}`,
+        };
+        const initialize = yield* httpClient.post("/mcp", {
+          headers,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        const call = (name: string, args: object) =>
+          httpClient
+            .post("/mcp", {
+              headers: {
+                ...headers,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+              },
+              body: HttpBody.text(
+                JSON.stringify({
+                  jsonrpc: "2.0",
+                  id: 2,
+                  method: "tools/call",
+                  params: { name, arguments: args },
+                }),
+                "application/json",
+              ),
+            })
+            .pipe(
+              Effect.flatMap((response) => response.json),
+              Effect.map(
+                (body) =>
+                  body as {
+                    readonly error?: { readonly message?: string };
+                    readonly result?: { readonly isError?: boolean };
+                  },
+              ),
+            );
+
+        const worktree = { type: "worktree", baseRef: "origin/main", startFromOrigin: true };
+
+        // Scratch thread -> Inbox: launch, own-project send, and cross-Inbox queued send succeed.
+        expect(
+          (yield* call("t3_thread_launch", { workspaceStrategy: worktree })).error,
+        ).toBeUndefined();
+        expect(
+          (yield* call("t3_thread_send", { threadId: CHAT, message: "Take this." })).error,
+        ).toBeUndefined();
+        expect(
+          (yield* call("t3_thread_send", {
+            threadId: OTHER_INBOX,
+            mode: "queue",
+            message: "Relay to other project.",
+          })).error,
+        ).toBeUndefined();
+        expect(
+          (yield* call("t3_thread_send", { threadId: ELSEWHERE, message: "Direct." })).error
+            ?.message,
+        ).toBe(INBOX_SEND_OTHER_PROJECT);
+
+        // Sending back to the immediate sender thread is refused as a loop.
+        activeMessage = {
+          id: userMessageId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: OTHER_INBOX,
+        };
+        expect(
+          (yield* call("t3_thread_send", {
+            threadId: OTHER_INBOX,
+            mode: "queue",
+            message: "Ping back.",
+          })).error?.message,
+        ).toBe(INBOX_SEND_LOOP);
+
+        // Server [Inbox update] wake turns still refuse sends and launches.
+        activeMessage = {
+          id: userMessageId,
+          role: "user",
+          createdBy: INBOX_WAKE_CREATED_BY,
+          creationSource: INBOX_WAKE_CREATION_SOURCE,
+        };
+        expect(
+          (yield* call("t3_thread_send", { threadId: CHAT, message: "From wake." })).error?.message,
+        ).toBe(INBOX_SEND_NOT_ALLOWED);
+        expect(
+          (yield* call("t3_thread_launch", { workspaceStrategy: worktree })).error?.message,
+        ).toBe(INBOX_LAUNCH_NOT_ALLOWED);
+
+        // Linear teammate comments still refuse sends and launches.
+        activeMessage = {
+          id: userMessageId,
+          role: "user",
+          createdBy: "agent",
+          creationSource: "mcp",
+          linkedSender: {
+            environmentId: "linear",
+            threadId: "linear-comment-1",
+            title: "Sam Lee's agent",
+          },
+        };
+        expect(
+          (yield* call("t3_thread_send", { threadId: CHAT, message: "From Linear." })).error
+            ?.message,
+        ).toBe(INBOX_SEND_NOT_ALLOWED);
+        expect(
+          (yield* call("t3_thread_launch", { workspaceStrategy: worktree })).error?.message,
+        ).toBe(INBOX_LAUNCH_NOT_ALLOWED);
       }),
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

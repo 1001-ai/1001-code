@@ -15,16 +15,18 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   INBOX_LAUNCH_DELEGATED,
+  INBOX_LAUNCH_LOOP,
   INBOX_LAUNCH_NEEDS_WORKTREE,
-  INBOX_LAUNCH_NOT_USER_STARTED,
+  INBOX_LAUNCH_NOT_ALLOWED,
   INBOX_LAUNCH_OTHER_PROJECT,
   INBOX_LAUNCH_UNREADABLE,
+  INBOX_SEND_LOOP,
   INBOX_SEND_NEEDS_QUEUE,
-  INBOX_SEND_NOT_USER_STARTED,
+  INBOX_SEND_NOT_ALLOWED,
   INBOX_SEND_OTHER_PROJECT,
-  INBOX_SEND_RELAYED,
   INBOX_SEND_SELF,
   INBOX_SEND_UNREADABLE,
+  MAX_INBOX_CHAIN_HOPS,
   inboxLaunchRefusal,
   inboxSendRefusal,
 } from "./inboxAgentSend.ts";
@@ -34,11 +36,14 @@ import { INBOX_WAKE_CREATED_BY, INBOX_WAKE_CREATION_SOURCE } from "./inboxAgentW
 const HERE = EnvironmentId.make("environment-here");
 const INBOX = ThreadId.make("thread-inbox");
 const SAME_PROJECT = ThreadId.make("thread-same");
+const SAME_PROJECT_OTHER = ThreadId.make("thread-same-other");
+const SCRATCH_THREAD = ThreadId.make("thread-scratch");
 const OTHER_PROJECT = ThreadId.make("thread-other");
 const OTHER_INBOX = ThreadId.make("thread-other-inbox");
 const THIRD_INBOX = ThreadId.make("thread-third-inbox");
 /** A user's thread in another project that is only named "Inbox". */
 const LOOKALIKE_INBOX = ThreadId.make("thread-other-lookalike");
+const UNKNOWN_THREAD = ThreadId.make("thread-unknown");
 const RUN = RunId.make("run-inbox");
 const USER_MESSAGE = MessageId.make("message-user");
 
@@ -54,10 +59,16 @@ const inboxShell = (id: ThreadId, projectId: string, activeRunId: RunId | null =
   creationSource: "server" as const,
 });
 
-const relayedBy = (senderThreadId: ThreadId) =>
+const sentBy = (senderThreadId: ThreadId) =>
   ({
     message: { createdBy: "agent", creationSource: "mcp", senderThreadId },
   }) as const;
+
+const LINEAR_LINKED_SENDER = {
+  environmentId: EnvironmentId.make("linear"),
+  threadId: ThreadId.make("linear-comment-1"),
+  title: "Sam Lee's agent",
+} as const;
 
 const typedByUser = {
   id: USER_MESSAGE,
@@ -66,11 +77,22 @@ const typedByUser = {
   creationSource: "web",
 } as const;
 
-const threadsWith = (options: {
+interface ThreadSetup {
   readonly message?: Partial<OrchestrationV2ConversationMessage>;
   readonly activeRunId?: RunId | null;
   readonly unreadable?: boolean;
-}) => {
+  /** Additional threads with active runs, keyed by threadId, for multi-hop chain tests. */
+  readonly extraThreads?: ReadonlyMap<
+    ThreadId,
+    {
+      readonly shell: OrchestrationV2ThreadShell;
+      readonly message?: Partial<OrchestrationV2ConversationMessage>;
+    }
+  >;
+  readonly omitShells?: ReadonlyArray<ThreadId>;
+}
+
+const threadsWith = (options: ThreadSetup) => {
   replaceInboxThreads(
     new Map([
       [ProjectId.make("project-acme"), INBOX],
@@ -81,20 +103,37 @@ const threadsWith = (options: {
   const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([
     [INBOX, inboxShell(INBOX, "project-acme", options.activeRunId === undefined ? RUN : null)],
     [SAME_PROJECT, shell(SAME_PROJECT, "project-acme")],
+    [SAME_PROJECT_OTHER, shell(SAME_PROJECT_OTHER, "project-acme")],
+    [SCRATCH_THREAD, shell(SCRATCH_THREAD, "project-scratch")],
     [OTHER_PROJECT, shell(OTHER_PROJECT, "project-other")],
     [OTHER_INBOX, inboxShell(OTHER_INBOX, "project-other")],
     [THIRD_INBOX, inboxShell(THIRD_INBOX, "project-third")],
     [LOOKALIKE_INBOX, { ...shell(LOOKALIKE_INBOX, "project-other"), title: "Inbox" }],
   ]);
+  for (const omitted of options.omitShells ?? []) shells.delete(omitted);
+  for (const [id, entry] of options.extraThreads ?? []) shells.set(id, entry.shell);
+
   return {
     getThreadShell: (threadId: ThreadId) => Effect.succeed(shells.get(threadId) ?? null),
-    getThreadRecords: () =>
-      options.unreadable === true
-        ? Effect.fail("unreadable")
-        : Effect.succeed({
-            runs: [{ id: RUN, userMessageId: USER_MESSAGE }],
-            messages: [{ ...typedByUser, ...options.message }],
-          }),
+    getThreadRecords: (threadId: ThreadId) => {
+      if (options.unreadable === true) return Effect.fail("unreadable");
+      if (threadId === INBOX) {
+        return Effect.succeed({
+          runs: [{ id: RUN, userMessageId: USER_MESSAGE }],
+          messages: [{ ...typedByUser, ...options.message }],
+        });
+      }
+      const extra = options.extraThreads?.get(threadId);
+      const runId = extra?.shell.activeRunId;
+      if (extra === undefined || runId === null || runId === undefined) {
+        return Effect.succeed({ runs: [], messages: [] });
+      }
+      const msgId = MessageId.make(`message-${threadId}`);
+      return Effect.succeed({
+        runs: [{ id: runId, userMessageId: msgId }],
+        messages: [{ ...typedByUser, ...extra.message, id: msgId }],
+      });
+    },
   } as unknown as ThreadManagementService.ThreadManagementService["Service"];
 };
 
@@ -116,7 +155,7 @@ const WORKTREE = { type: "worktree", baseRef: "origin/main", startFromOrigin: tr
 const CASES: ReadonlyArray<{
   readonly name: string;
   readonly tool?: keyof typeof REFUSALS;
-  readonly setup?: Parameters<typeof threadsWith>[0];
+  readonly setup?: ThreadSetup;
   readonly args: object;
   readonly refused: string | null;
 }> = [
@@ -127,10 +166,34 @@ const CASES: ReadonlyArray<{
     refused: null,
   },
   {
-    name: "refuses a run another agent's message started",
-    setup: { message: { createdBy: "agent", creationSource: "mcp", senderThreadId: SAME_PROJECT } },
+    name: "allows sending to another own-project thread in a run started by an own-project agent",
+    setup: sentBy(SAME_PROJECT),
+    args: { threadId: SAME_PROJECT_OTHER },
+    refused: null,
+  },
+  {
+    name: "refuses sending back to the same-project agent that started this turn",
+    setup: sentBy(SAME_PROJECT),
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_LOOP,
+  },
+  {
+    name: "allows sending to an own-project thread in a run started by a Scratch thread",
+    setup: sentBy(SCRATCH_THREAD),
+    args: { threadId: SAME_PROJECT },
+    refused: null,
+  },
+  {
+    name: "allows sending to another project's Inbox (queued) in a run started by a Scratch thread",
+    setup: sentBy(SCRATCH_THREAD),
+    args: { threadId: OTHER_INBOX, mode: "queue" },
+    refused: null,
+  },
+  {
+    name: "allows sending to an own-project thread in a run started by another project's ordinary thread",
+    setup: sentBy(OTHER_PROJECT),
+    args: { threadId: SAME_PROJECT },
+    refused: null,
   },
   {
     name: "refuses a run the app's wake note started",
@@ -138,13 +201,50 @@ const CASES: ReadonlyArray<{
       message: { createdBy: INBOX_WAKE_CREATED_BY, creationSource: INBOX_WAKE_CREATION_SOURCE },
     },
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a server-created message even if senderThreadId is set",
+    setup: {
+      message: {
+        createdBy: "agent",
+        creationSource: "server",
+        senderThreadId: SAME_PROJECT,
+      },
+    },
+    args: { threadId: SAME_PROJECT_OTHER },
+    refused: INBOX_SEND_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a run started by a Linear teammate comment",
+    setup: {
+      message: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        linkedSender: LINEAR_LINKED_SENDER,
+      },
+    },
+    args: { threadId: SAME_PROJECT },
+    refused: INBOX_SEND_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a linked-sender message even if senderThreadId is set",
+    setup: {
+      message: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: SCRATCH_THREAD,
+        linkedSender: LINEAR_LINKED_SENDER,
+      },
+    },
+    args: { threadId: SAME_PROJECT },
+    refused: INBOX_SEND_NOT_ALLOWED,
   },
   {
     name: "refuses a scheduled run",
     setup: { message: { scheduledTaskId: ScheduledTaskId.make("task-1") } },
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_NOT_ALLOWED,
   },
   {
     name: "refuses a run a guest's message started",
@@ -158,13 +258,25 @@ const CASES: ReadonlyArray<{
       },
     },
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a run whose senderThreadId is not a known internal thread",
+    setup: sentBy(UNKNOWN_THREAD),
+    args: { threadId: SAME_PROJECT },
+    refused: INBOX_SEND_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a run self-attributed to the Inbox itself",
+    setup: sentBy(INBOX),
+    args: { threadId: SAME_PROJECT },
+    refused: INBOX_SEND_NOT_ALLOWED,
   },
   {
     name: "refuses with no run under way",
     setup: { activeRunId: null },
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_NOT_ALLOWED,
   },
   {
     name: "refuses when the run cannot be read",
@@ -219,33 +331,33 @@ const CASES: ReadonlyArray<{
   },
   {
     name: "allows its own project's thread in a run another project's Inbox started",
-    setup: relayedBy(OTHER_INBOX),
+    setup: sentBy(OTHER_INBOX),
     args: { threadId: SAME_PROJECT },
     refused: null,
   },
   {
-    name: "refuses the sending Inbox in a run it started",
-    setup: relayedBy(OTHER_INBOX),
+    name: "refuses sending back to the sending Inbox in a run it started",
+    setup: sentBy(OTHER_INBOX),
     args: { threadId: OTHER_INBOX, mode: "queue" },
-    refused: INBOX_SEND_RELAYED,
+    refused: INBOX_SEND_LOOP,
   },
   {
-    name: "refuses a third project's Inbox in a run another Inbox started",
-    setup: relayedBy(OTHER_INBOX),
+    name: "allows a third project's Inbox (queued) in a run another Inbox started",
+    setup: sentBy(OTHER_INBOX),
     args: { threadId: THIRD_INBOX, mode: "queue" },
-    refused: INBOX_SEND_RELAYED,
+    refused: null,
   },
   {
-    name: "refuses another project's thread in a run another Inbox started",
-    setup: relayedBy(OTHER_INBOX),
+    name: "refuses a third project's Inbox without queue mode in a run another Inbox started",
+    setup: sentBy(OTHER_INBOX),
+    args: { threadId: THIRD_INBOX },
+    refused: INBOX_SEND_NEEDS_QUEUE,
+  },
+  {
+    name: "refuses another project's ordinary thread in a run another Inbox started",
+    setup: sentBy(OTHER_INBOX),
     args: { threadId: OTHER_PROJECT },
-    refused: INBOX_SEND_RELAYED,
-  },
-  {
-    name: "refuses a run another project's ordinary thread started",
-    setup: relayedBy(OTHER_PROJECT),
-    args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_NOT_USER_STARTED,
+    refused: INBOX_SEND_OTHER_PROJECT,
   },
   { name: "refuses the Inbox itself", args: { threadId: INBOX }, refused: INBOX_SEND_SELF },
   {
@@ -269,30 +381,88 @@ const CASES: ReadonlyArray<{
   {
     name: "launches in a run another project's Inbox started",
     tool: "t3_thread_launch",
-    setup: relayedBy(OTHER_INBOX),
+    setup: sentBy(OTHER_INBOX),
     args: { workspaceStrategy: WORKTREE },
     refused: null,
   },
   {
-    name: "refuses a launch in a run another agent's message started",
+    name: "launches in a run started by a Scratch thread",
     tool: "t3_thread_launch",
-    setup: { message: { createdBy: "agent", creationSource: "mcp", senderThreadId: SAME_PROJECT } },
+    setup: sentBy(SCRATCH_THREAD),
     args: { workspaceStrategy: WORKTREE },
-    refused: INBOX_LAUNCH_NOT_USER_STARTED,
+    refused: null,
   },
   {
-    name: "refuses a launch in a run a thread only named Inbox started",
+    name: "launches in a run started by a same-project agent thread",
     tool: "t3_thread_launch",
-    setup: relayedBy(LOOKALIKE_INBOX),
+    setup: sentBy(SAME_PROJECT),
     args: { workspaceStrategy: WORKTREE },
-    refused: INBOX_LAUNCH_NOT_USER_STARTED,
+    refused: null,
+  },
+  {
+    name: "launches in a run started by another project's ordinary thread",
+    tool: "t3_thread_launch",
+    setup: sentBy(LOOKALIKE_INBOX),
+    args: { workspaceStrategy: WORKTREE },
+    refused: null,
+  },
+  {
+    name: "refuses a launch in a run the app's wake note started",
+    tool: "t3_thread_launch",
+    setup: {
+      message: { createdBy: INBOX_WAKE_CREATED_BY, creationSource: INBOX_WAKE_CREATION_SOURCE },
+    },
+    args: { workspaceStrategy: WORKTREE },
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a launch in a run started by a Linear teammate comment",
+    tool: "t3_thread_launch",
+    setup: {
+      message: {
+        createdBy: "agent",
+        creationSource: "mcp",
+        linkedSender: LINEAR_LINKED_SENDER,
+      },
+    },
+    args: { workspaceStrategy: WORKTREE },
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a launch in a scheduled run",
+    tool: "t3_thread_launch",
+    setup: { message: { scheduledTaskId: ScheduledTaskId.make("task-1") } },
+    args: { workspaceStrategy: WORKTREE },
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a launch in a guest-started run",
+    tool: "t3_thread_launch",
+    setup: {
+      message: {
+        context: {
+          version: 1,
+          records: [],
+          guest: { guestMessageId: "guest-1", name: "Ada", text: "hi" } as never,
+        },
+      },
+    },
+    args: { workspaceStrategy: WORKTREE },
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
+  },
+  {
+    name: "refuses a launch when senderThreadId is not a known internal thread",
+    tool: "t3_thread_launch",
+    setup: sentBy(UNKNOWN_THREAD),
+    args: { workspaceStrategy: WORKTREE },
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
   },
   {
     name: "refuses a launch with no run under way",
     tool: "t3_thread_launch",
     setup: { activeRunId: null },
     args: { workspaceStrategy: WORKTREE },
-    refused: INBOX_LAUNCH_NOT_USER_STARTED,
+    refused: INBOX_LAUNCH_NOT_ALLOWED,
   },
   {
     name: "refuses a launch in another project",
@@ -354,16 +524,158 @@ it.effect.each(CASES)("$name", ({ tool, setup, args, refused }) =>
   }),
 );
 
+it.effect(
+  "allows multi-hop active chains (Scratch -> other Inbox -> Inbox -> thread / third Inbox / launch)",
+  () =>
+    Effect.gen(function* () {
+      const threads = threadsWith({
+        ...sentBy(OTHER_INBOX),
+        extraThreads: new Map([
+          [
+            OTHER_INBOX,
+            {
+              shell: inboxShell(OTHER_INBOX, "project-other", RunId.make("run-other-inbox")),
+              message: {
+                createdBy: "agent",
+                creationSource: "mcp",
+                senderThreadId: SCRATCH_THREAD,
+              },
+            },
+          ],
+          [
+            SCRATCH_THREAD,
+            {
+              shell: shell(SCRATCH_THREAD, "project-scratch", RunId.make("run-scratch")),
+              message: typedByUser,
+            },
+          ],
+        ]),
+      });
+      expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
+      expect(
+        yield* refusal(threads, "t3_thread_send", { threadId: THIRD_INBOX, mode: "queue" }),
+      ).toBeNull();
+      expect(
+        yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE }),
+      ).toBeNull();
+      // Sending back to the immediate sender Inbox is still refused as a loop.
+      expect(
+        yield* refusal(threads, "t3_thread_send", { threadId: OTHER_INBOX, mode: "queue" }),
+      ).toBe(INBOX_SEND_LOOP);
+    }),
+);
+
+it.effect("refuses a multi-hop cycle back to an earlier Inbox in the active chain", () =>
+  Effect.gen(function* () {
+    const threads = threadsWith({
+      ...sentBy(OTHER_INBOX),
+      extraThreads: new Map([
+        [
+          OTHER_INBOX,
+          {
+            shell: inboxShell(OTHER_INBOX, "project-other", RunId.make("run-other-inbox")),
+            message: {
+              createdBy: "agent",
+              creationSource: "mcp",
+              senderThreadId: THIRD_INBOX,
+            },
+          },
+        ],
+        [
+          THIRD_INBOX,
+          {
+            shell: inboxShell(THIRD_INBOX, "project-third", RunId.make("run-third-inbox")),
+            message: typedByUser,
+          },
+        ],
+      ]),
+    });
+    expect(
+      yield* refusal(threads, "t3_thread_send", { threadId: THIRD_INBOX, mode: "queue" }),
+    ).toBe(INBOX_SEND_LOOP);
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
+  }),
+);
+
+it.effect("refuses sends and launches when the active sender chain already contains a cycle", () =>
+  Effect.gen(function* () {
+    const threads = threadsWith({
+      ...sentBy(SAME_PROJECT),
+      extraThreads: new Map([
+        [
+          SAME_PROJECT,
+          {
+            shell: shell(SAME_PROJECT, "project-acme", RunId.make("run-same")),
+            message: {
+              createdBy: "agent",
+              creationSource: "mcp",
+              senderThreadId: INBOX,
+            },
+          },
+        ],
+      ]),
+    });
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER })).toBe(
+      INBOX_SEND_LOOP,
+    );
+    expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
+      INBOX_LAUNCH_LOOP,
+    );
+  }),
+);
+
+it.effect("allows chains up to MAX_INBOX_CHAIN_HOPS and refuses chains deeper than the limit", () =>
+  Effect.gen(function* () {
+    const buildChain = (hops: number) => {
+      const chainIds = Array.from({ length: hops }, (_, i) => ThreadId.make(`thread-hop-${i + 1}`));
+      const extraThreads = new Map<
+        ThreadId,
+        {
+          readonly shell: OrchestrationV2ThreadShell;
+          readonly message: Partial<OrchestrationV2ConversationMessage>;
+        }
+      >();
+      for (let i = 0; i < chainIds.length; i += 1) {
+        const id = chainIds[i]!;
+        const upstream = chainIds[i + 1];
+        extraThreads.set(id, {
+          shell: shell(id, "project-chain", RunId.make(`run-hop-${i + 1}`)),
+          message:
+            upstream === undefined
+              ? typedByUser
+              : { createdBy: "agent", creationSource: "mcp", senderThreadId: upstream },
+        });
+      }
+      return threadsWith({
+        ...sentBy(chainIds[0]!),
+        extraThreads,
+      });
+    };
+
+    const atLimit = buildChain(MAX_INBOX_CHAIN_HOPS);
+    expect(yield* refusal(atLimit, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
+    expect(yield* refusal(atLimit, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBeNull();
+
+    const overLimit = buildChain(MAX_INBOX_CHAIN_HOPS + 1);
+    expect(yield* refusal(overLimit, "t3_thread_send", { threadId: SAME_PROJECT })).toBe(
+      INBOX_SEND_LOOP,
+    );
+    expect(yield* refusal(overLimit, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
+      INBOX_LAUNCH_LOOP,
+    );
+  }),
+);
+
 it.effect("keeps an in-flight relayed run working after the sending Inbox is reset", () =>
   Effect.gen(function* () {
     const replacement = ThreadId.make("thread-other-inbox-replacement");
-    const threads = threadsWith(relayedBy(OTHER_INBOX));
+    const threads = threadsWith({ ...sentBy(OTHER_INBOX), omitShells: [OTHER_INBOX] });
     recordInboxThread(ProjectId.make("project-other"), replacement);
     expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
     expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBeNull();
     expect(
       yield* refusal(threads, "t3_thread_send", { threadId: THIRD_INBOX, mode: "queue" }),
-    ).toBe(INBOX_SEND_RELAYED);
+    ).toBeNull();
   }),
 );
 
