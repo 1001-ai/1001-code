@@ -1758,9 +1758,11 @@ async function stoppedByNotice(
   const stepAt = parseTranscriptTimestamp(lastStep?.created_at);
   if (lastStep === undefined || stepAt === undefined) return false;
   if (DateTime.toEpochMillis(stepAt) >= stoppedSecond) return false;
-  const unreadWake = await readUnreadWakingInboxMessage(profileRoot, appDataSegments, childId).catch(
-    () => undefined,
-  );
+  const unreadWake = await readUnreadWakingInboxMessage(
+    profileRoot,
+    appDataSegments,
+    childId,
+  ).catch(() => undefined);
   if (unreadWake !== false) return false;
   // A wake dequeued between the two reads leaves no unread message but appends a step.
   const stepAfterInbox = await readLastTranscriptLine(profileRoot, appDataSegments, childId).catch(
@@ -1875,7 +1877,8 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
     readonly toolCallIds: ReadonlyArray<string>;
     readonly childSessionIds?: ReadonlyMap<string, string>;
   }) {
-    if (!isValidAntigravityNativeId(input.rootSessionId) || input.toolCallIds.length === 0) return [];
+    if (!isValidAntigravityNativeId(input.rootSessionId) || input.toolCallIds.length === 0)
+      return [];
     const read = async (): Promise<ReadonlyArray<string>> => {
       const profileRoot = await antigravityProfileRoot(input.profileDirectory);
       if (profileRoot === undefined) return [];
@@ -1966,7 +1969,13 @@ export const readAntigravityChildrenAtWork = Effect.fn("readAntigravityChildrenA
             );
             if (
               childMessages !== undefined &&
-              (await stoppedByNotice(profileRoot, appDataSegments, childId, childMessages, stoppedAt))
+              (await stoppedByNotice(
+                profileRoot,
+                appDataSegments,
+                childId,
+                childMessages,
+                stoppedAt,
+              ))
             ) {
               continue;
             }
