@@ -57,6 +57,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { PROJECTS_SECTION_EXPANDED_KEY } from "./inboxAgent/SidebarProjectsSection";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SidebarProvider } from "./ui/sidebar";
@@ -317,6 +318,16 @@ describe("sidebar render isolation", () => {
     const previousScopeKeys = useUiStateStore.getState().sidebarProjectScopeKeys;
     useUiStateStore.getState().setSidebarProjectScopeKeys([]);
     stack.defer(() => useUiStateStore.getState().setSidebarProjectScopeKeys(previousScopeKeys));
+
+    const previousProjectsExpanded = window.localStorage.getItem(PROJECTS_SECTION_EXPANDED_KEY);
+    window.localStorage.setItem(PROJECTS_SECTION_EXPANDED_KEY, "false");
+    stack.defer(() => {
+      if (previousProjectsExpanded === null) {
+        window.localStorage.removeItem(PROJECTS_SECTION_EXPANDED_KEY);
+      } else {
+        window.localStorage.setItem(PROJECTS_SECTION_EXPANDED_KEY, previousProjectsExpanded);
+      }
+    });
 
     const projects = Array.from({ length: 120 }, (_, index) =>
       project(`project-${String(index).padStart(3, "0")}`),
