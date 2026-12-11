@@ -1197,145 +1197,145 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
         );
       }),
   );
-
-  it.live(
-    "passes both isolated session slot --app-data-dir and per-process --log-file for MCP readiness",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const random = yield* SecureRandom.SecureRandom;
-        const profileDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-slot-mcp-" });
-        const slotId = "77777777-7777-4777-8777-777777777777";
-        const sessionId = "66666666-6666-4666-8666-666666666666";
-
-        yield* fs.makeDirectory(path.join(profileDir, "config"), { recursive: true });
-        yield* fs.writeFileString(
-          path.join(profileDir, "config", "mcp_config.json"),
-          JSON.stringify({
-            mcpServers: {
-              hub: { command: "x" },
-              off: { command: "x", disabled: true },
-            },
-          }),
-        );
-
-        const checked = Promise.withResolvers<void>();
-        let serverReady = false;
-        const requests: Array<string | undefined> = [];
-        const server = yield* Effect.acquireRelease(
-          Effect.promise(
-            () =>
-              new Promise<NodeHttp.Server>((resolve) => {
-                const httpServer = NodeHttp.createServer((request, response) => {
-                  requests.push(request.url);
-                  response.setHeader("Content-Type", "application/json");
-                  response.end(
-                    JSON.stringify({
-                      states: [
-                        {
-                          spec: { serverName: "hub" },
-                          status: serverReady
-                            ? "MCP_SERVER_STATUS_READY"
-                            : "MCP_SERVER_STATUS_PENDING",
-                        },
-                      ],
-                    }),
-                  );
-                  checked.resolve();
-                });
-                httpServer.listen(0, "127.0.0.1", () => resolve(httpServer));
-              }),
-          ),
-          (httpServer) =>
-            Effect.sync(() => {
-              httpServer.close();
-              httpServer.closeAllConnections();
-            }),
-        );
-        const address = server.address();
-        if (!address || typeof address === "string") throw new Error("Expected an HTTP listener");
-
-        const calls: Array<string> = [];
-        let capturedLogFile: string | undefined;
-        type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
-        const inner = {
-          start: () =>
-            Effect.sync(() => {
-              calls.push("start");
-              return { sessionId };
-            }),
-          prompt: () =>
-            Effect.sync(() => {
-              calls.push("prompt");
-              return { stopReason: "end_turn" };
-            }),
-          cancel: Effect.void,
-        } as unknown as RuntimeService;
-
-        const flavor = makeAntigravityAcpAdapterFlavor({
-          instanceId: ProviderInstanceId.make("antigravity-slot-mcp-test"),
-          random,
-          fileSystem: fs,
-          path,
-          host: undefined as never,
-          selfInvocation: undefined as never,
-          makeRuntime: ({ profileMcpLogFile }) =>
-            Effect.gen(function* () {
-              capturedLogFile = profileMcpLogFile;
-              expect(profileMcpLogFile).toBeDefined();
-              yield* fs.makeDirectory(path.dirname(profileMcpLogFile!), { recursive: true });
-              yield* fs.writeFileString(
-                profileMcpLogFile!,
-                `I1207 12:00:00.000000      50 server.go:1427] Language server listening on random port at ${address.port} for HTTP\n`,
-              );
-              return inner;
-            }).pipe(Effect.orDie),
-          withProcess: (_stop, task) => task,
-          defaultModel: Effect.undefined,
-          profileDirectory: profileDir,
-        });
-
-        const runtime = yield* flavor.makeRuntime({
-          cwd: profileDir,
-          mcpServers: [],
-        } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
-        yield* runtime.start();
-        const promptFiber = yield* Effect.forkChild(runtime.prompt({ prompt: [] }), {
-          startImmediately: true,
-        });
-
-        yield* Effect.promise(() => checked.promise);
-        expect(calls).toEqual(["start"]);
-        expect(requests).toEqual([
-          "/exa.language_server_pb.LanguageServerService/GetMcpServerStates",
-        ]);
-
-        serverReady = true;
-        const result = yield* Fiber.join(promptFiber);
-        expect(result).toEqual({ stopReason: "end_turn" });
-        expect(calls).toEqual(["start", "prompt"]);
-
-        const spawn = buildAntigravityAcpSpawnInput({
-          installation: { executablePath: "/usr/bin/agy", version: "1.5.0" },
-          profile: {
-            geminiHome: profileDir,
-            xdgConfigHome: path.join(profileDir, "xdg-config"),
-            xdgDataHome: path.join(profileDir, "xdg-data"),
-            xdgCacheHome: path.join(profileDir, "xdg-cache"),
-            xdgStateHome: path.join(profileDir, "xdg-state"),
-          },
-          cwd: profileDir,
-          auth: personalAuth,
-          appDataDir: `${ANTIGRAVITY_SESSIONS_DIR}/${slotId}`,
-          logFile: capturedLogFile,
-        });
-        const appDataIdx = spawn.args.indexOf("--app-data-dir");
-        expect(appDataIdx).toBeGreaterThan(-1);
-        expect(spawn.args[appDataIdx + 1]).toBe(`${ANTIGRAVITY_SESSIONS_DIR}/${slotId}`);
-        const logFileIdx = spawn.args.indexOf("--log-file");
-        expect(logFileIdx).toBeGreaterThan(-1);
-        expect(spawn.args[logFileIdx + 1]).toBe(capturedLogFile);
-      }),
-  );
 });
+
+it.live(
+  "passes both isolated session slot --app-data-dir and per-process --log-file for MCP readiness",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const random = yield* SecureRandom.SecureRandom;
+      const profileDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-agy-slot-mcp-" });
+      const slotId = "77777777-7777-4777-8777-777777777777";
+      const sessionId = "66666666-6666-4666-8666-666666666666";
+
+      yield* fs.makeDirectory(path.join(profileDir, "config"), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(profileDir, "config", "mcp_config.json"),
+        JSON.stringify({
+          mcpServers: {
+            hub: { command: "x" },
+            off: { command: "x", disabled: true },
+          },
+        }),
+      );
+
+      const checked = Promise.withResolvers<void>();
+      let serverReady = false;
+      const requests: Array<string | undefined> = [];
+      const server = yield* Effect.acquireRelease(
+        Effect.promise(
+          () =>
+            new Promise<NodeHttp.Server>((resolve) => {
+              const httpServer = NodeHttp.createServer((request, response) => {
+                requests.push(request.url);
+                response.setHeader("Content-Type", "application/json");
+                response.end(
+                  JSON.stringify({
+                    states: [
+                      {
+                        spec: { serverName: "hub" },
+                        status: serverReady
+                          ? "MCP_SERVER_STATUS_READY"
+                          : "MCP_SERVER_STATUS_PENDING",
+                      },
+                    ],
+                  }),
+                );
+                checked.resolve();
+              });
+              httpServer.listen(0, "127.0.0.1", () => resolve(httpServer));
+            }),
+        ),
+        (httpServer) =>
+          Effect.sync(() => {
+            httpServer.close();
+            httpServer.closeAllConnections();
+          }),
+      );
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected an HTTP listener");
+
+      const calls: Array<string> = [];
+      let capturedLogFile: string | undefined;
+      type RuntimeService = AcpSessionRuntime.AcpSessionRuntime["Service"];
+      const inner = {
+        start: () =>
+          Effect.sync(() => {
+            calls.push("start");
+            return { sessionId };
+          }),
+        prompt: () =>
+          Effect.sync(() => {
+            calls.push("prompt");
+            return { stopReason: "end_turn" };
+          }),
+        cancel: Effect.void,
+      } as unknown as RuntimeService;
+
+      const flavor = makeAntigravityAcpAdapterFlavor({
+        instanceId: ProviderInstanceId.make("antigravity-slot-mcp-test"),
+        random,
+        fileSystem: fs,
+        path,
+        host: undefined as never,
+        selfInvocation: undefined as never,
+        makeRuntime: ({ profileMcpLogFile }) =>
+          Effect.gen(function* () {
+            capturedLogFile = profileMcpLogFile;
+            expect(profileMcpLogFile).toBeDefined();
+            yield* fs.makeDirectory(path.dirname(profileMcpLogFile!), { recursive: true });
+            yield* fs.writeFileString(
+              profileMcpLogFile!,
+              `I1207 12:00:00.000000      50 server.go:1427] Language server listening on random port at ${address.port} for HTTP\n`,
+            );
+            return inner;
+          }).pipe(Effect.orDie),
+        withProcess: (_stop, task) => task,
+        defaultModel: Effect.undefined,
+        profileDirectory: profileDir,
+      });
+
+      const runtime = yield* flavor.makeRuntime({
+        cwd: profileDir,
+        mcpServers: [],
+      } as unknown as Parameters<typeof flavor.makeRuntime>[0]);
+      yield* runtime.start();
+      const promptFiber = yield* Effect.forkChild(runtime.prompt({ prompt: [] }), {
+        startImmediately: true,
+      });
+
+      yield* Effect.promise(() => checked.promise);
+      expect(calls).toEqual(["start"]);
+      expect(requests).toEqual([
+        "/exa.language_server_pb.LanguageServerService/GetMcpServerStates",
+      ]);
+
+      serverReady = true;
+      const result = yield* Fiber.join(promptFiber);
+      expect(result).toEqual({ stopReason: "end_turn" });
+      expect(calls).toEqual(["start", "prompt"]);
+
+      const spawn = buildAntigravityAcpSpawnInput({
+        installation: { executablePath: "/usr/bin/agy", version: "1.5.0" },
+        profile: {
+          geminiHome: profileDir,
+          xdgConfigHome: path.join(profileDir, "xdg-config"),
+          xdgDataHome: path.join(profileDir, "xdg-data"),
+          xdgCacheHome: path.join(profileDir, "xdg-cache"),
+          xdgStateHome: path.join(profileDir, "xdg-state"),
+        },
+        cwd: profileDir,
+        auth: personalAuth,
+        appDataDir: `${ANTIGRAVITY_SESSIONS_DIR}/${slotId}`,
+        logFile: capturedLogFile,
+      });
+      const appDataIdx = spawn.args.indexOf("--app-data-dir");
+      expect(appDataIdx).toBeGreaterThan(-1);
+      expect(spawn.args[appDataIdx + 1]).toBe(`${ANTIGRAVITY_SESSIONS_DIR}/${slotId}`);
+      const logFileIdx = spawn.args.indexOf("--log-file");
+      expect(logFileIdx).toBeGreaterThan(-1);
+      expect(spawn.args[logFileIdx + 1]).toBe(capturedLogFile);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
