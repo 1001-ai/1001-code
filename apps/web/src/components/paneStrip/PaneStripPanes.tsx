@@ -126,6 +126,7 @@ function PaneStripPanes(
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             onAddTeamSurface={props.onAddTeamSurface}
             browserAvailable={props.browserAvailable}
@@ -135,6 +136,7 @@ function PaneStripPanes(
             pullRequestAvailable={props.pullRequestAvailable}
             pullRequestsAvailable={props.pullRequestsAvailable}
             deviceAvailable={props.deviceAvailable}
+            subagentsAvailable={props.subagentsAvailable === true}
             sideChatAvailable={props.sideChatAvailable === true}
             sideChatDisabledReason={props.sideChatDisabledReason ?? null}
           />

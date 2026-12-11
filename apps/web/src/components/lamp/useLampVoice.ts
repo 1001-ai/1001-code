@@ -177,6 +177,7 @@ export function useLampVoice(input: {
       state: speech.state,
       start: talk,
       stop: speech.stop,
+      bindRecording: speech.bindRecording,
       cancel: stopListening,
     },
     disabled: input.closing,

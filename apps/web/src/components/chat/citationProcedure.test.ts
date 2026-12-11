@@ -116,7 +116,9 @@ describe("loadCitedHistory", () => {
   });
 
   it("finds a user message, which back-references open", async () => {
-    const history = scriptedHistory([{ message: "other", hasMoreHistory: false }]);
+    const history = scriptedHistory([
+      { message: "other", hasMoreHistory: false, deferredTurnFolds: 0 },
+    ]);
     await expect(history.run()).resolves.toEqual({ _tag: "found" });
   });
 });
