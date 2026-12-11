@@ -104,14 +104,6 @@
         },
         "overrides": [
           {
-            "include": ["apps/server/**/*", "**/apps/server/**/*"],
-            "options": {
-              "diagnosticSeverity": {
-                "schemaClassMissingBrand": "off"
-              }
-            }
-          },
-          {
             "include": ["**/*.test.ts", "**/*.test.tsx"],
             "options": {
               "diagnosticSeverity": {

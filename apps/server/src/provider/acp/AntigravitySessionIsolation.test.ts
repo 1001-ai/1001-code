@@ -1317,14 +1317,15 @@ it.live(
       expect(result).toEqual({ stopReason: "end_turn" });
       expect(calls).toEqual(["start", "prompt"]);
 
+      const acpDirectory = path.join(profileDir, "antigravity-acp");
       const spawn = buildAntigravityAcpSpawnInput({
-        installation: { executablePath: "/usr/bin/agy", version: "1.5.0" },
+        installation: { executablePath: "/usr/bin/agy" },
         profile: {
+          platform: hostPlatform,
           geminiHome: profileDir,
-          xdgConfigHome: path.join(profileDir, "xdg-config"),
-          xdgDataHome: path.join(profileDir, "xdg-data"),
-          xdgCacheHome: path.join(profileDir, "xdg-cache"),
-          xdgStateHome: path.join(profileDir, "xdg-state"),
+          acpDirectory,
+          tokenPath: path.join(acpDirectory, "acp_token.json"),
+          browserCommand: "noop",
         },
         cwd: profileDir,
         auth: personalAuth,
