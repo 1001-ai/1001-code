@@ -100,10 +100,17 @@
           "processEnvInEffect": "error",
           "preferSchemaTaggedError": "error",
           "extendsNativeError": "error",
-          "schemaNumber": "off",
-          "schemaClassMissingBrand": "off"
+          "schemaNumber": "off"
         },
         "overrides": [
+          {
+            "include": ["apps/server/**/*", "**/apps/server/**/*"],
+            "options": {
+              "diagnosticSeverity": {
+                "schemaClassMissingBrand": "off"
+              }
+            }
+          },
           {
             "include": ["**/*.test.ts", "**/*.test.tsx"],
             "options": {
