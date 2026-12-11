@@ -478,14 +478,7 @@ export function WelcomeSection({
   );
 }
 
-// Rows share one icon column, so names, checkboxes, and steps line up down the page.
-export function RowIcon({ children }: { readonly children: ReactNode }) {
-  return (
-    <span className="flex size-5 shrink-0 items-center justify-center text-muted-foreground">
-      {children}
-    </span>
-  );
-}
+export { RowIcon };
 
 interface AgentTerminalSession {
   readonly environmentId: EnvironmentId;
