@@ -9,6 +9,7 @@ import {
   isListedThreadLineage,
 } from "@t3tools/contracts";
 import { inboxAgentPlainText } from "@t3tools/provider-core/server/runtimeInstructions";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as DateTime from "effect/DateTime";
@@ -318,9 +319,11 @@ type WakeShell = Pick<
   | "latestRunId"
   | "latestRunCompletedAt"
   | "latestRunBackgroundWake"
+  | "latestRunStopRequested"
   | "lastVisitedAt"
   | "openQuestionsAt"
   | "pendingRuntimeRequest"
+  | "pendingBackgroundTasks"
   | "pullRequests"
 >;
 
@@ -374,15 +377,35 @@ export function inboxWakeEvents(input: {
           request.kind === "user_input" ? "asks the user a question" : "waits for an approval",
       });
     }
+    const pendingBackgroundTasks = shell.pendingBackgroundTasks ?? [];
+    let hasUserAction = false;
+    for (const task of pendingBackgroundTasks) {
+      if (task.needsUserAction !== true) continue;
+      hasUserAction = true;
+      if (task.needsUserActionAt === undefined) continue;
+      const atMs = Date.parse(task.needsUserActionAt);
+      if (Number.isNaN(atMs)) continue;
+      add({
+        ...base,
+        key: `action:${shell.id}:${task.taskId}:${task.needsUserActionAt}`,
+        kind: "question",
+        atMs,
+        detail: "waits for the user to act",
+      });
+    }
     const hasWaitingQuestion =
-      shell.openQuestionsAt != null || (request != null && request.kind !== "auth_refresh");
+      shell.openQuestionsAt != null ||
+      (request != null && request.kind !== "auth_refresh") ||
+      hasUserAction;
     if (
       !hasWaitingQuestion &&
       shell.status === "completed" &&
       shell.activeRunId === null &&
       shell.latestRunId !== null &&
       shell.latestRunCompletedAt != null &&
-      shell.latestRunBackgroundWake !== true
+      shell.latestRunBackgroundWake !== true &&
+      shell.latestRunStopRequested !== true &&
+      !backgroundWorkHoldsCompletion(pendingBackgroundTasks)
     ) {
       const completedAtMs = DateTime.toEpochMillis(shell.latestRunCompletedAt);
       const visitedAtMs =

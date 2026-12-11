@@ -16,12 +16,13 @@ const FIXED_PLACE = {
   "pull-requests": 6,
   issue: 7,
   device: 8,
-  thread: 9,
-  "linked-thread": 10,
-  "workflow-run": 11,
-  board: 12,
-  memory: 13,
-  "agents-board": 14,
+  subagents: 9,
+  thread: 10,
+  "linked-thread": 11,
+  "workflow-run": 12,
+  board: 13,
+  memory: 14,
+  "agents-board": 15,
 } satisfies Record<RightPanelSurface["kind"], number>;
 
 /**

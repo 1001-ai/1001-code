@@ -109,7 +109,7 @@ export const InboxSidebarRow = memo(function InboxSidebarRow(props: {
       )}
     >
       {props.favicon ? (
-        <ProjectFavicon project={props.favicon} className="size-4 shrink-0" />
+        <ProjectFavicon project={props.favicon} className="size-4 shrink-0" defer />
       ) : (
         <InboxIcon aria-hidden className="size-4 shrink-0 text-sidebar-muted-foreground" />
       )}

@@ -162,7 +162,12 @@ function replyRecord(
   // Mirrors the reply button on an assistant message, so a reply from here reads the same.
   const source = [
     ...document.querySelectorAll<HTMLElement>("[data-assistant-citation-source]"),
-  ].find((element) => element.dataset.assistantCitationSource === message.id);
+  ].find(
+    (element) =>
+      element.dataset.assistantCitationSource === message.id &&
+      element.dataset.assistantCitationThread === threadRef.threadId &&
+      element.dataset.assistantCitationEnvironment === threadRef.environmentId,
+  );
   const opening = captureAssistantMessageOpening(source ?? null, textAfterReLines(message.text));
   if (!opening) return null;
   return responseContextRecord({

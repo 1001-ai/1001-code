@@ -11,7 +11,12 @@ import {
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import type { ThreadTurnSubagents } from "@t3tools/client-runtime/state/thread-subagents";
-import { type LimitPace, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  type LimitPace,
+  paceOf,
+  remainingPercent,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { createLucideIcon, GaugeIcon } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
@@ -66,6 +71,7 @@ interface ComposerStatusStripProps {
   /** Null hides the strip, as on a new thread that has nothing to report yet. */
   readonly threadId: ThreadId | null;
   readonly providerInstanceId: ProviderInstanceId | null;
+  readonly model?: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots | undefined;
   readonly contextWindow: ContextWindowSnapshot | null;
@@ -81,6 +87,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
   props: ComposerStatusStripProps,
 ) {
   const visible = useClientSettings(selectVisible);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // A toggle animates: the box stays mounted until it has slid shut, and slides open only then.
   const [lastVisible, setLastVisible] = useState(visible);
@@ -98,6 +105,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
     props.providerInstanceId,
     props.providers,
     props.sources ?? EMPTY_SOURCES,
+    props.model ?? null,
   );
   const windows = limits ? pickLimitWindows(limits.windows) : [];
   const context = props.contextWindow;
@@ -143,11 +151,13 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
           {limits
             ? windows.map((window, index) => {
                 const left = remainingPercent(window);
+                const displayed = usageLimitDisplayPercent(left, showUsed);
+                const valueText = showUsed ? `${displayed}% used` : `${left}% left`;
                 const tone = limitTone(left);
                 return (
                   <StatusItem
                     key={window.id}
-                    label={`${window.label} limit: ${left}% left`}
+                    label={`${window.label} limit: ${valueText}`}
                     tooltip={<LimitsTooltip limits={limits} windows={windows} />}
                     // Narrow boxes keep the first window and context; a window near its limit stays.
                     className={
@@ -156,9 +166,9 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
                   >
                     <StatusMeter
                       label={shortWindowLabel(window)}
-                      fill={left}
+                      fill={displayed}
                       tone={tone}
-                      value={`${left}% left`}
+                      value={valueText}
                     />
                   </StatusItem>
                 );
@@ -302,7 +312,7 @@ const BOX_CLASS = cn(
   // Hiding collapses the box up under the card and fades its glass; showing reverses it.
   "transition-[grid-template-rows] duration-200 ease-drawer before:transition-opacity before:duration-200 before:ease-drawer not-data-open:before:opacity-0 motion-reduce:transition-none motion-reduce:before:transition-none",
   "before:pointer-events-none before:absolute before:inset-x-0 before:-top-[calc(1rem+1px)] before:bottom-0 before:-z-1",
-  "before:rounded-b-2xl before:border before:border-(--chat-composer-outline) before:mask-b-from-transparent before:mask-b-from-4 before:mask-b-to-black before:mask-b-to-4",
+  "before:rounded-b-2xl before:border before:border-(--chat-composer-contrast-outline) before:mask-b-from-transparent before:mask-b-from-4 before:mask-b-to-black before:mask-b-to-4",
   "before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
   "before:shadow-composer dark:before:shadow-composer-dark",
   "dark:supports-[(backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px))]:before:bg-composer-seam-below",
@@ -417,16 +427,19 @@ function LimitsTooltip({
   readonly windows: readonly ServerProviderUsageWindow[];
 }) {
   const now = useOpenedAt();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const age = formatAge(limits.checkedAt, now);
   return (
     <>
       {windows.map((window) => {
+        const left = remainingPercent(window);
+        const displayed = usageLimitDisplayPercent(left, showUsed);
         const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
         const pace = paceOf(window, now);
         return (
           <span key={window.id} className="text-foreground">
-            {window.label}: {remainingPercent(window)}% left
+            {window.label}: {showUsed ? `${displayed}% used` : `${left}% left`}
             <span className="text-muted-foreground">
               {window.resetsAt && resetsAt > now
                 ? ` · resets in ${formatDuration(resetsAt - now)} (${formatUpcomingTimestamp(window.resetsAt, timestampFormat, now)})`

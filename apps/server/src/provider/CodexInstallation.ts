@@ -4,6 +4,7 @@ import {
   type ProviderInstallState,
   type ServerProviderCompatibilityAdvisory,
 } from "@t3tools/contracts";
+import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import { cliArchiveTarCommand, parseChecksums } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -200,6 +201,9 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
   const serviceScope = yield* Effect.scope;
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
+  // Spawns extend process.env, so only an env with the AppImage keys set to undefined removes them.
+  const appImageFreeEnv = stripAppImageRuntimeEnv(environment);
+  const spawnEnv = appImageFreeEnv === environment ? {} : { env: appImageFreeEnv, extendEnv: true };
   const arch = yield* HostProcess.Architecture;
   const asset =
     options.releaseAsset === undefined
@@ -420,7 +424,7 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
       Effect.provideService(HostProcess.Platform, platform),
     );
     const child = yield* spawner.spawn(
-      ChildProcess.make(resolved.command, resolved.args, { shell: resolved.shell }),
+      ChildProcess.make(resolved.command, resolved.args, { ...spawnEnv, shell: resolved.shell }),
     );
     const [output, , exitCode] = yield* Effect.all(
       [
@@ -473,7 +477,13 @@ export const makeCodexInstallation = Effect.fn("makeCodexInstallation")(function
     }
     return null;
   });
-  const localProbeCache = makeLocalBinaryProbeCache({ probePath: localProbePath, fs, path });
+  // A failed or timed-out check can be temporary, so it is retried instead of cached until restart.
+  const localProbeCache = makeLocalBinaryProbeCache({
+    probePath: localProbePath,
+    fs,
+    path,
+    shouldRetry: (version) => version === null,
+  });
   const resolveLocal = Effect.fn("CodexInstallation.resolveLocal")(
     function* () {
       const executablePath = yield* resolveCommandPath("codex", { env: environment }).pipe(

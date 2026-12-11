@@ -8,7 +8,11 @@ import {
   type ServerProviderUsageWindow,
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
-import { collectProviderUsageLimits, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  collectProviderUsageLimits,
+  remainingPercent,
+  sortUsageWindows,
+} from "@t3tools/shared/usageLimits";
 import { limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 
 export type StatusTone = "error" | "warning" | null;
@@ -23,13 +27,20 @@ export function resolveInstanceLimits(
   instanceId: ProviderInstanceId | null,
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
+  model: string | null = null,
 ): ServerProviderUsageLimits | null {
   if (instanceId === null) return null;
+  const provider = providers.find((entry) => entry.instanceId === instanceId);
   // `now` only stamps the report's createdAt, which this ignores.
-  const report = collectProviderUsageLimits(instanceId, providers, sources, 0);
+  const report = collectProviderUsageLimits(instanceId, providers, sources, 0, model);
+  const fallbackOwn = provider?.usageLimits;
+  const fallbackWindows =
+    provider && fallbackOwn ? sortUsageWindows(provider.driver, fallbackOwn.windows) : undefined;
   const limits =
     report?.accounts.find((entry) => entry.instanceId === instanceId)?.limits ??
-    providers.find((provider) => provider.instanceId === instanceId)?.usageLimits;
+    (fallbackOwn && fallbackWindows !== fallbackOwn.windows
+      ? { ...fallbackOwn, windows: fallbackWindows! }
+      : fallbackOwn);
   return limits && limitsNotice(limits) === null ? limits : null;
 }
 

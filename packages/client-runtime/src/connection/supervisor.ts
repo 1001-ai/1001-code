@@ -348,6 +348,7 @@ export class EnvironmentSupervisor extends Context.Service<
     readonly retryNow: Effect.Effect<void>;
     /** Verifies the live session's HTTP origin and switches to a ready alternate route if it stopped answering. */
     readonly checkHttpOrigin?: Effect.Effect<void>;
+    readonly updateEntry?: (entry: ConnectionCatalogEntry) => Effect.Effect<void>;
   }
 >()("@t3tools/client-runtime/connection/supervisor/EnvironmentSupervisor") {}
 
@@ -529,8 +530,13 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     }, lock.withPermits(1));
 
     const subscribe = lease.session.subscribeServerConfig().pipe(
-      Stream.filter((event) => event.type === "snapshot"),
-      Stream.map((event) => event.config.directEndpoints),
+      Stream.map((event) =>
+        event.type === "snapshot"
+          ? event.config.directEndpoints
+          : event.type === "discoveryUpdated"
+            ? event.payload.directEndpoints
+            : undefined,
+      ),
       Stream.filter((reported) => reported !== undefined),
       Stream.runForEach((reported) =>
         applyReport(reported, { requestUpgrade: true, requestHttpOriginCheck: false }),
@@ -1943,6 +1949,8 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     Effect.withSpan("EnvironmentSupervisor.checkHttpOrigin"),
   );
 
+  const updateEntry = (next: ConnectionCatalogEntry) => Ref.set(currentEntry, next);
+
   return EnvironmentSupervisor.of({
     target,
     state,
@@ -1953,5 +1961,6 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     disconnect,
     retryNow,
     checkHttpOrigin,
+    updateEntry,
   });
 });

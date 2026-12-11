@@ -127,6 +127,7 @@ const setupHarness = Effect.fn("setupAcpReplyPhaseHarness")(function* (options: 
       getModeState: Effect.undefined,
       getConfigOptions: Effect.succeed([]),
       configOptionChanges: Stream.empty,
+      newSession: () => Effect.succeed(startResult),
       loadSession: () => Effect.succeed(startResult),
       resumeSession: () => Effect.succeed(startResult),
       forkSession: () => Effect.succeed(startResult),

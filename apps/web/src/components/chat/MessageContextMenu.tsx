@@ -26,7 +26,7 @@ const NATIVE_MENU_SELECTOR =
 // The popup is portaled outside the composer shell, so it copies the shell's glass variables
 // from ComposerSurface.tsx.
 const COMPOSER_GLASS_VARS = [
-  "[--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)]",
+  "[--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] [--chat-composer-contrast-outline:color-mix(in_srgb,var(--chat-composer-outline),var(--foreground)_var(--appearance-contrast-border-boost))]",
   "dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)]",
   "[html[data-theme-id]_&]:[--chat-composer-glass-surface:var(--app-theme-surface-raised)] [html[data-theme-id]_&]:[--chat-composer-outline:var(--app-theme-toolbar-border)]",
   "dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]:[--chat-composer-highlight:color-mix(in_srgb,var(--app-theme-input)_12%,transparent)] dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]:[--chat-composer-outline:color-mix(in_srgb,var(--app-theme-input)_30%,var(--background))]",
@@ -35,7 +35,7 @@ const COMPOSER_GLASS_VARS = [
 
 const POPUP_CLASS = [
   COMPOSER_GLASS_VARS,
-  "relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-lg border border-(--chat-composer-outline) outline-none",
+  "relative flex min-w-[min(10rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] rounded-lg border border-(--chat-composer-contrast-outline) outline-none",
   "bg-(--chat-composer-glass-surface)/(--glass-opacity) backdrop-blur-(--glass-blur) backdrop-saturate-(--glass-saturation)",
   "not-supports-[((backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px)))]:bg-(--chat-composer-glass-surface)",
   "shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)] dark:shadow-[0_18px_44px_-18px_rgb(0_0_0/80%)] dark:inset-shadow-2xs dark:inset-shadow-(color:--chat-composer-highlight)",

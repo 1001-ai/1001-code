@@ -197,7 +197,7 @@ const paths = Effect.gen(function* () {
     models: path.join(config.stateDir, "speech", "models"),
     runtime: path.join(
       config.stateDir,
-      "speech",
+      "voice-output",
       "runtime",
       `audio-cpp-${AUDIO_CPP_VERSION}-linux-x64`,
     ),

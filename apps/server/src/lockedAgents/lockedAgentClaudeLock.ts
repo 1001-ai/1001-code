@@ -62,6 +62,44 @@ const LOCKED_AGENT_CLAUDE_DISALLOWED_TOOLS: ReadonlyArray<string> = [
   "Monitor",
 ];
 
+function lockClaudeSettingsForLockedAgent(
+  settings: ClaudeAgentSdkQueryOptions["settings"],
+  thinkingOff: boolean,
+): ClaudeAgentSdkQueryOptions["settings"] {
+  if (typeof settings !== "object" || settings === null) return undefined;
+  const record = settings as Readonly<Record<string, unknown>>;
+  const safe: Record<string, unknown> = {};
+  if (!thinkingOff) {
+    if (typeof record.alwaysThinkingEnabled === "boolean") {
+      safe.alwaysThinkingEnabled = record.alwaysThinkingEnabled;
+    }
+    if (typeof record.showThinkingSummaries === "boolean") {
+      safe.showThinkingSummaries = record.showThinkingSummaries;
+    }
+  }
+  if (typeof record.autoCompactWindow === "number") {
+    safe.autoCompactWindow = record.autoCompactWindow;
+  }
+  if (typeof record.env === "object" && record.env !== null) {
+    const safeEnv: Record<string, string> = {};
+    for (const [key, value] of Object.entries(record.env as Readonly<Record<string, unknown>>)) {
+      if (
+        typeof value === "string" &&
+        (key === "CLAUDE_CODE_AUTO_COMPACT_WINDOW" ||
+          /^ANTHROPIC_DEFAULT_[A-Z0-9_]+_MODEL$/.test(key))
+      ) {
+        safeEnv[key] = value;
+      }
+    }
+    if (Object.keys(safeEnv).length > 0) {
+      safe.env = safeEnv;
+    }
+  }
+  return Object.keys(safe).length > 0
+    ? (safe as ClaudeAgentSdkQueryOptions["settings"])
+    : undefined;
+}
+
 /**
  * Rewrites the Claude query of a locked agent thread (the voice agent, a project's Inbox) so it
  * can call its own MCP tools and nothing else, whatever the user's runtime mode is; every other
@@ -84,12 +122,14 @@ export function lockClaudeQueryForLockedAgent(
     agents: _agents,
     plugins: _plugins,
     skills: _skills,
+    settings: rawSettings,
     promptSuggestions: _suggestions,
     ...kept
   } = options;
   const t3 = options.mcpServers?.[T3_MCP_SERVER];
   // The one launch flag kept: how the adapter asked for thinking to show. It adds no tool.
   const thinkingDisplay = profile.thinkingOff ? undefined : options.extraArgs?.["thinking-display"];
+  const lockedSettings = lockClaudeSettingsForLockedAgent(rawSettings, profile.thinkingOff);
   return {
     ...kept,
     tools: [],
@@ -101,6 +141,7 @@ export function lockClaudeQueryForLockedAgent(
     settingSources: ["user"],
     promptSuggestions: false,
     ...(profile.thinkingOff ? { thinking: { type: "disabled" as const } } : {}),
+    ...(lockedSettings === undefined ? {} : { settings: lockedSettings }),
     ...(thinkingDisplay === undefined
       ? {}
       : { extraArgs: { "thinking-display": thinkingDisplay } }),

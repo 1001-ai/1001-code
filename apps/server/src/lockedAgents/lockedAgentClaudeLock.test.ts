@@ -128,6 +128,53 @@ it("gives an Inbox thread its own tools, its own prompt with the project memory,
   );
 });
 
+it("strips --settings paths, tool search, hooks, and disabledSkills from options.settings while preserving safe settings", () => {
+  const withSettingsPath = {
+    ...fullAccess(),
+    settings: "/tmp/custom-claude-settings.json",
+  };
+  expect(
+    lockClaudeQueryForLockedAgent(withSettingsPath, inbox, undefined).settings,
+  ).toBeUndefined();
+
+  const withUnsafeSettingsObj = {
+    ...fullAccess(),
+    settings: {
+      alwaysThinkingEnabled: true,
+      showThinkingSummaries: true,
+      autoCompactWindow: 150000,
+      disabledSkills: ["juice"],
+      permissions: { allow: ["Bash(*)"] },
+      hooks: { PreToolUse: [] },
+      env: {
+        ENABLE_TOOL_SEARCH: "true",
+        CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150000",
+        ANTHROPIC_DEFAULT_SONNET_MODEL: "sonnet",
+        UNSAFE_ENV: "1",
+      },
+    } as never,
+  };
+  const lockedInbox = lockClaudeQueryForLockedAgent(withUnsafeSettingsObj, inbox, undefined);
+  expect(lockedInbox.settings).toEqual({
+    alwaysThinkingEnabled: true,
+    showThinkingSummaries: true,
+    autoCompactWindow: 150000,
+    env: {
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150000",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "sonnet",
+    },
+  });
+
+  const lockedVoice = lockClaudeQueryForLockedAgent(withUnsafeSettingsObj, voice, undefined);
+  expect(lockedVoice.settings).toEqual({
+    autoCompactWindow: 150000,
+    env: {
+      CLAUDE_CODE_AUTO_COMPACT_WINDOW: "150000",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "sonnet",
+    },
+  });
+});
+
 it("leaves every other thread's query as the adapter built it", () => {
   const unlocked = fullAccess();
   expect(lockClaudeQueryForLockedAgent(unlocked, chat, undefined)).toBe(unlocked);

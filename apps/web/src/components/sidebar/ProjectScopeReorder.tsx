@@ -6,11 +6,11 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVerticalIcon } from "lucide-react";
-import { type ComponentProps, createContext, use, useState } from "react";
+import { type ComponentProps, type ReactNode, createContext, use, useState } from "react";
 
 import type { SidebarProjectSortOrder } from "@t3tools/contracts/settings";
 
@@ -18,7 +18,7 @@ import { updateClientSettings, useClientSettings } from "../../hooks/useSettings
 import { keepOrder } from "../../hooks/useOrderWhileOpen";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
-import { ComboboxItem, ComboboxList } from "../ui/combobox";
+import { ComboboxItem } from "../ui/combobox";
 import { moveProjectScopeKey, projectOrderForGroups } from "./projectScopeReorder.logic";
 
 const ReorderDisabledContext = createContext(true);
@@ -55,14 +55,14 @@ export function commitProjectGroupReorder(input: {
 }
 
 /** Shows a drop in the open menu at once; the menu otherwise keeps its opening order. */
-export function useProjectScopeDropOrder<TItem extends { readonly value: string }>(
-  items: ReadonlyArray<TItem>,
+export function useProjectScopeDropOrder(
+  keys: ReadonlyArray<string>,
   open: boolean,
-): { readonly items: TItem[]; readonly showOrder: (keys: readonly string[]) => void } {
+): { readonly items: string[]; readonly showOrder: (keys: readonly string[]) => void } {
   const [order, setOrder] = useState<readonly string[] | null>(null);
   if (!open && order !== null) setOrder(null);
   return {
-    items: keepOrder(items, open ? order : null, (item) => item.value),
+    items: keepOrder(keys, open ? order : null, (key) => key),
     showOrder: setOrder,
   };
 }
@@ -72,18 +72,19 @@ export function useProjectScopeDropOrder<TItem extends { readonly value: string 
  * device and turns Project order to Manual, which is what makes the sidebar use it.
  */
 export function ProjectScopeReorderList({
-  items,
+  keys: itemKeys,
   groupByKey,
   disabled,
   onReordered,
-  ...listProps
-}: ComponentProps<typeof ComboboxList> & {
-  readonly items: ReadonlyArray<{ readonly value: string }>;
+  children,
+}: {
+  readonly keys: ReadonlyArray<string>;
   readonly groupByKey: ReadonlyMap<string, SidebarProjectSnapshot>;
   readonly disabled: boolean;
   readonly onReordered: (keys: readonly string[]) => void;
+  readonly children: ReactNode;
 }) {
-  const projectGroups = items.flatMap((item) => groupByKey.get(item.value) ?? []);
+  const projectGroups = itemKeys.flatMap((key) => groupByKey.get(key) ?? []);
   const keys = projectGroups.map((group) => group.projectKey);
   const sortOrder = useClientSettings((settings) => settings.sidebarProjectSortOrder);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
@@ -96,22 +97,21 @@ export function ProjectScopeReorderList({
       sortOrder,
     });
     if (moved === null) return;
-    // Rows the menu shows that are not projects ("All projects") keep their places in front.
-    onReordered([
-      ...items.map((item) => item.value).filter((key) => !groupByKey.has(key)),
-      ...moved,
-    ]);
+    // Rows the menu shows that are not projects ("Add project", "All projects") keep their places in front.
+    onReordered([...itemKeys.filter((key) => !groupByKey.has(key)), ...moved]);
   };
   return (
     <ReorderDisabledContext value={disabled}>
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+        modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
         onDragEnd={handleDragEnd}
       >
         <SortableContext items={keys} strategy={verticalListSortingStrategy}>
-          <ComboboxList {...listProps} />
+          <div className="contents [&_div:has(>[data-project-scope-dragging])]:z-10">
+            {children}
+          </div>
         </SortableContext>
       </DndContext>
     </ReorderDisabledContext>
@@ -122,16 +122,41 @@ export function ProjectScopeReorderList({
 export function ProjectScopeSortableItem({
   sortKey,
   children,
-  style,
   ...props
 }: ComponentProps<typeof ComboboxItem> & { readonly sortKey: string | null }) {
   const listDisabled = use(ReorderDisabledContext);
-  const disabled = sortKey === null || listDisabled;
+  if (sortKey === null) {
+    return (
+      <ComboboxItem {...props}>
+        {/* Keeps names aligned with the rows that show a grip. */}
+        <span className="w-3 shrink-0" />
+        {children}
+      </ComboboxItem>
+    );
+  }
+  return (
+    <SortableProjectScopeRow sortKey={sortKey} reorderDisabled={listDisabled} {...props}>
+      {children}
+    </SortableProjectScopeRow>
+  );
+}
+
+function SortableProjectScopeRow({
+  sortKey,
+  reorderDisabled,
+  children,
+  style,
+  ...props
+}: ComponentProps<typeof ComboboxItem> & {
+  readonly sortKey: string;
+  readonly reorderDisabled: boolean;
+}) {
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: sortKey ?? "", disabled });
+    useSortable({ id: sortKey, disabled: reorderDisabled });
   return (
     <ComboboxItem
       ref={setNodeRef}
+      data-project-scope-dragging={isDragging || undefined}
       style={{
         ...style,
         transform: CSS.Translate.toString(transform),
@@ -149,13 +174,17 @@ export function ProjectScopeSortableItem({
       onPointerDownCapture={(event) => {
         // Base UI prevents every press on a row to keep focus in the search box, and dnd-kit
         // ignores a prevented press. The grip's mousedown is still prevented, so focus stays.
-        if (!disabled && event.target instanceof Element && event.target.closest(GRIP_SELECTOR)) {
+        if (
+          !reorderDisabled &&
+          event.target instanceof Element &&
+          event.target.closest(GRIP_SELECTOR)
+        ) {
           event.preventBaseUIHandler();
         }
         props.onPointerDownCapture?.(event);
       }}
     >
-      {disabled ? (
+      {reorderDisabled ? (
         // Keeps names aligned with the rows that show a grip.
         <span className="w-3 shrink-0" />
       ) : (

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   LAMP_LAYER_CLOSED,
+  addLampClasses,
   afterLampMotion,
   canToggleLampLayer,
   coverLampSiblings,
@@ -171,6 +172,30 @@ describe("lamp layer motion", () => {
     // What was inert before is not this layer's to give back.
     expect(coveredAlready.attributes.has("inert")).toBe(true);
     expect(coveredAlready.animations).toEqual([]);
+  });
+
+  it("takes back only the classes it added, so chrome that ignored the pointer still does", () => {
+    const classes = new Set(["chat-scroll-to-bottom", "pointer-events-none", "absolute"]);
+    const scrollToEnd = {
+      classList: {
+        add: (...names: string[]) => {
+          for (const name of names) classes.add(name);
+        },
+        contains: (name: string) => classes.has(name),
+        remove: (...names: string[]) => {
+          for (const name of names) classes.delete(name);
+        },
+      },
+    };
+    const restore = addLampClasses([scrollToEnd], ["opacity-0", "pointer-events-none"]);
+    expect([...classes]).toEqual([
+      "chat-scroll-to-bottom",
+      "pointer-events-none",
+      "absolute",
+      "opacity-0",
+    ]);
+    restore();
+    expect([...classes]).toEqual(["chat-scroll-to-bottom", "pointer-events-none", "absolute"]);
   });
 
   it("leaves once: after the motion's time in a tab that never paints, or when it settles", async () => {

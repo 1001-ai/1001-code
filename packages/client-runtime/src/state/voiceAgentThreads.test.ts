@@ -68,6 +68,7 @@ it("keeps the voice agent's thread out of every list a side chat shows in", () =
     connectionPhaseAtom,
     snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
+    threadGroupsEnabledAtom: () => Atom.make(false),
   });
   const registry = AtomRegistry.make();
   const parentRef = { environmentId, threadId: root.id };

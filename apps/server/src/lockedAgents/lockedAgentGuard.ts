@@ -19,6 +19,7 @@ export interface LockedAgentGuardedCommand {
   readonly modelSelection?: ModelSelection | undefined;
   readonly title?: string | undefined;
   readonly regenerateTitle?: boolean | undefined;
+  readonly group?: unknown | null | undefined;
 }
 
 /**
@@ -52,6 +53,9 @@ export function lockedAgentRefusal(
       command.regenerateTitle === true)
   ) {
     return "The Inbox keeps its name, so every app can find it.";
+  }
+  if (command.type === "thread.group.set" && command.group != null) {
+    return "This agent cannot belong to a thread group.";
   }
   return null;
 }
