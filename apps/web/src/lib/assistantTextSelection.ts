@@ -1,6 +1,6 @@
 import { type AssistantCitation } from "@t3tools/contracts";
 
-import { mathWrapperOf } from "../markdown-clipboard";
+import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "../markdown-clipboard";
 import { findBackReferenceText, isBackReferenceCitation } from "./backReferenceCitation";
 
 export {
@@ -40,10 +40,9 @@ export function findAssistantCitationSourceAnchor(
 }
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, ${MARKDOWN_CHROME_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 // Back-references match chip and option labels, which render inside buttons.
-const BACK_REFERENCE_EXCLUDED_SELECTOR =
-  "input, textarea, select, [contenteditable], [hidden], [aria-hidden=true], script, style, template, noscript, svg";
+const BACK_REFERENCE_EXCLUDED_SELECTOR = `${MARKDOWN_CHROME_SELECTOR}, input, textarea, select, [contenteditable], [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -112,6 +111,7 @@ function isUsableRange(root: HTMLElement, range: Range, excluded = EXCLUDED_SELE
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
+  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }
