@@ -209,6 +209,11 @@ const watch = Effect.gen(function* () {
           changedThreads.add(event.threadId);
         }
         return Effect.void;
+      case "provider-thread.updated":
+        if (event.payload.pendingBackgroundTasks?.some((task) => task.needsUserAction === true)) {
+          changedThreads.add(event.threadId);
+        }
+        return Effect.void;
       case "runtime-request.updated":
       case "thread.pull-request-synced":
       case "thread.pull-request-link-updated":

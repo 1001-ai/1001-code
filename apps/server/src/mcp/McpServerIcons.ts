@@ -207,7 +207,7 @@ const make = Effect.gen(function* () {
     // Only addresses T3 would contact for the server itself.
     const destination = parseCredentialDestination(url);
     if (destination === undefined) return undefined;
-    const icon = yield* lookUp(destination, headers);
+    const icon = (yield* lookUp(destination, headers)) ?? bundledMcpServerIcon(destination);
     cache.set(key, { at: now, icon });
     return icon;
   });

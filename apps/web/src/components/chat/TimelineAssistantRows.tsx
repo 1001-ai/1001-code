@@ -76,12 +76,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
         <div
-          data-thread-find-text="true"
           {...exchangeBubble}
-          onContextMenu={messageMenu.onContextMenu}
-          ref={readAloudHighlightRoot(readAloudId)}
-          onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
-          onMouseLeave={() => clearReadAloudHover(readAloudId)}
           onClick={(event) => {
             const reading = jumpReadAloudOnClick(readAloudId, text, event.nativeEvent);
             if (reading) {
@@ -91,36 +86,44 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             exchangeBubble.onClick?.(event);
           }}
         >
-          {reLines ? <ExchangeReLines rowId={row.id} lines={reLines.lines} /> : null}
-          <AssistantCitationSource
-            messageId={row.message.id}
-            {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
-            itemKey={row.id}
-            request={ctx.citationRequest}
-            listRef={ctx.listRef}
+          <div
+            data-thread-find-text="true"
+            onContextMenu={messageMenu.onContextMenu}
+            ref={readAloudHighlightRoot(readAloudId)}
+            onMouseMove={(event) => hoverReadAloudWord(readAloudId, event.nativeEvent)}
+            onMouseLeave={() => clearReadAloudHover(readAloudId)}
           >
-            <AssistantQuestionMarkdown
-              askedInItemId={ctx.onReplyToResponse ? row.projectedItem?.item.id : undefined}
-              text={bodyText}
-              renderInsights
-              previewMarkdownFences
-              cwd={ctx.markdownCwd}
-              agentDirectories={() =>
-                ctx.threadRef && row.projectedItem
-                  ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
-                  : []
-              }
-              threadRef={ctx.threadRef ?? undefined}
-              isStreaming={Boolean(row.message.streaming)}
-              streamingId={row.message.id}
-              lineBreaks={shouldPreserveAssistantLineBreaks(bodyText)}
-              skills={ctx.skills}
-              headingLevelOffset={MESSAGE_HEADING_LEVEL}
-              onUseArtifactTemplate={ctx.onUseArtifactTemplate}
-              onRunShellCommand={ctx.onRunShellCommand}
-              onImageExpand={ctx.onImageExpand}
-            />
-          </AssistantCitationSource>
+            {reLines ? <ExchangeReLines rowId={row.id} lines={reLines.lines} /> : null}
+            <AssistantCitationSource
+              messageId={row.message.id}
+              {...(ctx.threadRef ? { threadRef: ctx.threadRef } : {})}
+              itemKey={row.id}
+              request={ctx.citationRequest}
+              listRef={ctx.listRef}
+            >
+              <AssistantQuestionMarkdown
+                askedInItemId={ctx.onReplyToResponse ? row.projectedItem?.item.id : undefined}
+                text={bodyText}
+                renderInsights
+                previewMarkdownFences
+                cwd={ctx.markdownCwd}
+                agentDirectories={() =>
+                  ctx.threadRef && row.projectedItem
+                    ? agentWorkingDirectories(readThreadTurnItems(ctx.threadRef), row.projectedItem)
+                    : []
+                }
+                threadRef={ctx.threadRef ?? undefined}
+                isStreaming={Boolean(row.message.streaming)}
+                streamingId={row.message.id}
+                lineBreaks={shouldPreserveAssistantLineBreaks(bodyText)}
+                skills={ctx.skills}
+                headingLevelOffset={MESSAGE_HEADING_LEVEL}
+                onUseArtifactTemplate={ctx.onUseArtifactTemplate}
+                onRunShellCommand={ctx.onRunShellCommand}
+                onImageExpand={ctx.onImageExpand}
+              />
+            </AssistantCitationSource>
+          </div>
         </div>
         {messageMenu.menu}
         {!row.showAssistantMeta &&

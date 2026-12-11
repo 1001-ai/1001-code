@@ -11737,7 +11737,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   );
             // Same-session workspace restarts reuse the session's slot directory, so tear down
             // the live runtime first instead of overlapping two processes on the same slot.
-            if (needsRestart || currentSession === sessionId) {
+            if (
+              needsRestart ||
+              currentSession === sessionId ||
+              runtimeBoundSessionId === sessionId
+            ) {
               if (!needsRestart) {
                 yield* runtimeCallbackPermit.withPermit(
                   Effect.uninterruptible(

@@ -22,6 +22,7 @@ import {
   inboxAgentPlainText,
   withInboxAgentDigest,
 } from "@t3tools/provider-core/server/runtimeInstructions";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -63,6 +64,7 @@ type DigestShell = Pick<
   | "latestRunCompletedAt"
   | "openQuestionsAt"
   | "pendingRuntimeRequest"
+  | "pendingBackgroundTasks"
   | "pullRequests"
 >;
 
@@ -125,10 +127,14 @@ export function inboxAgentDigest(input: {
         ? inWindow(shell.latestRunStartedAt ?? shell.latestRunRequestedAt)
         : null;
     if (started !== null) add("run-started", started);
+    const pendingBackgroundTasks = shell.pendingBackgroundTasks ?? [];
     const finished = inWindow(completedAt);
     if (finished !== null) {
       if (shell.status === "failed") add("run-failed", finished, shell.lastError ?? undefined);
-      else
+      else if (
+        shell.status !== "completed" ||
+        !backgroundWorkHoldsCompletion(pendingBackgroundTasks)
+      )
         add(
           "run-finished",
           finished,
@@ -140,6 +146,14 @@ export function inboxAgentDigest(input: {
     const request = shell.pendingRuntimeRequest;
     const requested =
       request === null || request.kind === "auth_refresh" ? null : inWindow(request.createdAt);
+    let actionMs: number | null = null;
+    for (const task of pendingBackgroundTasks) {
+      if (task.needsUserAction !== true || task.needsUserActionAt === undefined) continue;
+      const ms = Date.parse(task.needsUserActionAt);
+      if (!Number.isNaN(ms) && ms > input.sinceMs && ms <= input.untilMs) {
+        actionMs = actionMs === null ? ms : Math.max(actionMs, ms);
+      }
+    }
     if (questions !== null) add("question", questions, "asks the user a question");
     else if (requested !== null && request !== null) {
       add(
@@ -147,6 +161,8 @@ export function inboxAgentDigest(input: {
         requested,
         request.kind === "user_input" ? "asks the user a question" : "waits for an approval",
       );
+    } else if (actionMs !== null) {
+      add("question", actionMs, "waits for the user to act");
     }
 
     for (const link of shell.pullRequests ?? []) {

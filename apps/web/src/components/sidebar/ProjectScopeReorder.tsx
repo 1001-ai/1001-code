@@ -6,7 +6,7 @@ import {
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
-import { restrictToParentElement, restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVerticalIcon } from "lucide-react";
@@ -105,11 +105,13 @@ export function ProjectScopeReorderList({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis, restrictToParentElement]}
+        modifiers={[restrictToVerticalAxis, restrictToFirstScrollableAncestor]}
         onDragEnd={handleDragEnd}
       >
         <SortableContext items={keys} strategy={verticalListSortingStrategy}>
-          {children}
+          <div className="contents [&_div:has(>[data-project-scope-dragging])]:z-10">
+            {children}
+          </div>
         </SortableContext>
       </DndContext>
     </ReorderDisabledContext>
@@ -120,16 +122,41 @@ export function ProjectScopeReorderList({
 export function ProjectScopeSortableItem({
   sortKey,
   children,
-  style,
   ...props
 }: ComponentProps<typeof ComboboxItem> & { readonly sortKey: string | null }) {
   const listDisabled = use(ReorderDisabledContext);
-  const disabled = sortKey === null || listDisabled;
+  if (sortKey === null) {
+    return (
+      <ComboboxItem {...props}>
+        {/* Keeps names aligned with the rows that show a grip. */}
+        <span className="w-3 shrink-0" />
+        {children}
+      </ComboboxItem>
+    );
+  }
+  return (
+    <SortableProjectScopeRow sortKey={sortKey} reorderDisabled={listDisabled} {...props}>
+      {children}
+    </SortableProjectScopeRow>
+  );
+}
+
+function SortableProjectScopeRow({
+  sortKey,
+  reorderDisabled,
+  children,
+  style,
+  ...props
+}: ComponentProps<typeof ComboboxItem> & {
+  readonly sortKey: string;
+  readonly reorderDisabled: boolean;
+}) {
   const { listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
-    useSortable({ id: sortKey ?? "", disabled });
+    useSortable({ id: sortKey, disabled: reorderDisabled });
   return (
     <ComboboxItem
       ref={setNodeRef}
+      data-project-scope-dragging={isDragging || undefined}
       style={{
         ...style,
         transform: CSS.Translate.toString(transform),
@@ -147,13 +174,17 @@ export function ProjectScopeSortableItem({
       onPointerDownCapture={(event) => {
         // Base UI prevents every press on a row to keep focus in the search box, and dnd-kit
         // ignores a prevented press. The grip's mousedown is still prevented, so focus stays.
-        if (!disabled && event.target instanceof Element && event.target.closest(GRIP_SELECTOR)) {
+        if (
+          !reorderDisabled &&
+          event.target instanceof Element &&
+          event.target.closest(GRIP_SELECTOR)
+        ) {
           event.preventBaseUIHandler();
         }
         props.onPointerDownCapture?.(event);
       }}
     >
-      {disabled ? (
+      {reorderDisabled ? (
         // Keeps names aligned with the rows that show a grip.
         <span className="w-3 shrink-0" />
       ) : (

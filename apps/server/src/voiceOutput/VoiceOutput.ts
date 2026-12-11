@@ -118,10 +118,10 @@ const make = Effect.gen(function* () {
     size: runtime.size,
     sha256: runtime.sha256,
   };
-  // Upstream T3 Code's local read-aloud installs the same runtime to the same folder.
+  // Kept under voice-output/ so upstream Read-Aloud's speech/runtime cleanup never deletes it.
   const runtimeDirectory = path.join(
     config.stateDir,
-    "speech",
+    "voice-output",
     "runtime",
     `audio-cpp-${AUDIO_CPP_VERSION}-${platform}-${architecture}`,
   );

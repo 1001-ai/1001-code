@@ -508,7 +508,9 @@ const launchesThread = McpToolAccess.startsThreads(
         runtimeMode: startedRuntimeMode,
         interactionMode,
         // A worker gets its caller's tools as they are now; later changes stay with the caller.
-        ...(caller?.toolOverrides === undefined ? {} : { toolOverrides: caller.toolOverrides }),
+        ...(inheritsFrom?.toolOverrides === undefined
+          ? {}
+          : { toolOverrides: inheritsFrom.toolOverrides }),
         workspaceStrategy: strategy ?? { type: "root" },
         // A blank message is no message: clients that fill every optional field send "".
         ...(!input.message?.trim() && attachments.length === 0
@@ -559,8 +561,8 @@ const launchesThread = McpToolAccess.startsThreads(
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
-      if (caller !== undefined && !replaying && !result.resumed)
-        yield* SpawnGroup.groupSpawnedThread(scope, context.threads, caller.id, (group) =>
+      if (inheritsFrom !== undefined && !replaying && !result.resumed)
+        yield* SpawnGroup.groupSpawnedThread(scope, context.threads, inheritsFrom.id, (group) =>
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
       return {
@@ -582,10 +584,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     (input, environmentId, launched) =>
       Effect.gen(function* () {
         const { scope, threads, caller } = yield* loadCaller();
+        const inheritsFrom = launchInheritsFrom(caller);
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
         // A task or a workflow step there belongs to its run here, not to a group.
         if (
-          caller === undefined ||
+          inheritsFrom === undefined ||
           Option.isNone(forwarding) ||
           input.delegatedFrom !== undefined ||
           input.workflowRun !== undefined
@@ -595,7 +598,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         yield* SpawnGroup.groupSpawnedThread(
           scope,
           threads,
-          caller.id,
+          inheritsFrom.id,
           (group) =>
             forwarding.value.call(scope, ThreadToolkit.tools.t3_thread_group, environmentId, {
               threadId: launched.threadId,

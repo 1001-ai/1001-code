@@ -455,6 +455,29 @@ export const migrateLegacyAntigravitySession = Effect.fn("migrateLegacyAntigravi
             }
           }
         }
+        const swarmMembers = await source(
+          ["brain", sessionId, ".system_generated", "swarm", "members.json"],
+          "file",
+        );
+        if (swarmMembers !== undefined && swarmMembers.info.size <= 1_048_576) {
+          try {
+            const parsed = JSON.parse(await NodeFSP.readFile(swarmMembers.path, "utf8")) as {
+              readonly members?: Record<string, { readonly conversation_id?: unknown }>;
+            };
+            for (const member of Object.values(parsed.members ?? {})) {
+              const childId = member?.conversation_id;
+              if (
+                typeof childId === "string" &&
+                childId !== sessionId &&
+                isValidAntigravityNativeId(childId)
+              ) {
+                childIds.add(childId);
+              }
+            }
+          } catch {
+            // Best-effort: malformed swarm roster should not block session migration.
+          }
+        }
         for (const childId of childIds) {
           const childBrain = await source(["brain", childId], "directory");
           if (childBrain !== undefined) {

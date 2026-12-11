@@ -11,7 +11,7 @@ export function agentsBoardSurfaceActions(onAdd: () => void) {
       label: "Agents board",
       description: "Messages from the agents working in the team project.",
       icon: BotMessageSquareIcon,
-      shortcut: "A",
+      shortcut: "G",
       available: true,
       disabledReason: "Available when a project is open.",
       onClick: onAdd,

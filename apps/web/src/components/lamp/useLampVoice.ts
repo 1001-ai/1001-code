@@ -149,7 +149,8 @@ export function useLampVoice(input: {
 
   const readiness: LampVoiceReadiness = lampVoiceReadiness({
     available: speech.available,
-    destinationChosen: speech.transcriptionEnvironmentId !== null,
+    destinationChosen:
+      speech.transcriptionEnvironmentId !== null || speech.transcriptionEnvironmentLabel !== null,
     missingModel: speech.status?.supported === true && speech.status.state === "missing-model",
   });
 

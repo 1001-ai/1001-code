@@ -11,7 +11,12 @@ import {
   type UsageLimitSourceSnapshots,
 } from "@t3tools/contracts";
 import type { ThreadTurnSubagents } from "@t3tools/client-runtime/state/thread-subagents";
-import { type LimitPace, paceOf, remainingPercent } from "@t3tools/shared/usageLimits";
+import {
+  type LimitPace,
+  paceOf,
+  remainingPercent,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { createLucideIcon, GaugeIcon } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
@@ -81,6 +86,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
   props: ComposerStatusStripProps,
 ) {
   const visible = useClientSettings(selectVisible);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   // A toggle animates: the box stays mounted until it has slid shut, and slides open only then.
   const [lastVisible, setLastVisible] = useState(visible);
@@ -143,11 +149,13 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
           {limits
             ? windows.map((window, index) => {
                 const left = remainingPercent(window);
+                const displayed = usageLimitDisplayPercent(left, showUsed);
+                const valueText = showUsed ? `${displayed}% used` : `${left}% left`;
                 const tone = limitTone(left);
                 return (
                   <StatusItem
                     key={window.id}
-                    label={`${window.label} limit: ${left}% left`}
+                    label={`${window.label} limit: ${valueText}`}
                     tooltip={<LimitsTooltip limits={limits} windows={windows} />}
                     // Narrow boxes keep the first window and context; a window near its limit stays.
                     className={
@@ -156,9 +164,9 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
                   >
                     <StatusMeter
                       label={shortWindowLabel(window)}
-                      fill={left}
+                      fill={displayed}
                       tone={tone}
-                      value={`${left}% left`}
+                      value={valueText}
                     />
                   </StatusItem>
                 );
@@ -417,16 +425,19 @@ function LimitsTooltip({
   readonly windows: readonly ServerProviderUsageWindow[];
 }) {
   const now = useOpenedAt();
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const age = formatAge(limits.checkedAt, now);
   return (
     <>
       {windows.map((window) => {
+        const left = remainingPercent(window);
+        const displayed = usageLimitDisplayPercent(left, showUsed);
         const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : Number.NaN;
         const pace = paceOf(window, now);
         return (
           <span key={window.id} className="text-foreground">
-            {window.label}: {remainingPercent(window)}% left
+            {window.label}: {showUsed ? `${displayed}% used` : `${left}% left`}
             <span className="text-muted-foreground">
               {window.resetsAt && resetsAt > now
                 ? ` · resets in ${formatDuration(resetsAt - now)} (${formatUpcomingTimestamp(window.resetsAt, timestampFormat, now)})`
