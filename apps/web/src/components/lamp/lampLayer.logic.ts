@@ -155,6 +155,27 @@ export function coverLampSiblings<Layer extends LampCoveredLayer>(
   };
 }
 
+/**
+ * Adds classes to elements the layer does not own, and returns the way back. It takes back only
+ * the classes it added: React writes `className` only when it changes, so a class the element
+ * had already, such as `pointer-events-none`, would stay lost.
+ */
+export function addLampClasses(
+  elements: ReadonlyArray<{
+    readonly classList: Pick<DOMTokenList, "add" | "contains" | "remove">;
+  }>,
+  classes: ReadonlyArray<string>,
+): () => void {
+  const added = elements.map((element) => {
+    const missing = classes.filter((name) => !element.classList.contains(name));
+    element.classList.add(...missing);
+    return { element, missing };
+  });
+  return () => {
+    for (const { element, missing } of added) element.classList.remove(...missing);
+  };
+}
+
 /** `coverLampSiblings` for the element a glass layer is drawn in: every child but the layer's own. */
 export function coverLampChat(
   chat: Element,

@@ -276,7 +276,7 @@ function isForkPersistentDynamicTool(item: HistoryRow["item"]): boolean {
 }
 
 // The web timeline's standalone cards (STANDALONE_V2_ITEM_TYPES in apps/web/src/session-logic.ts).
-// Its pre-steer retention skips them, so a card between a reply and a steer must not hide the reply.
+// Its pre-steer retention passes over them, so a card before a steer must not hide the reply.
 const TIMELINE_CARD_ITEM_TYPES: ReadonlySet<string> = new Set([
   "fork",
   "handoff",

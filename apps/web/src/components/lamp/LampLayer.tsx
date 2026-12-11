@@ -24,7 +24,7 @@ import { VoiceInputSetup } from "../chat/VoiceInputSetup";
 import { Button } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { LampIcon } from "./LampIcon";
-import { LAMP_NAME, afterLampMotion, coverLampChat } from "./lampLayer.logic";
+import { LAMP_NAME, addLampClasses, afterLampMotion, coverLampChat } from "./lampLayer.logic";
 import { closeLampLayer, useLampLayerOpen, useLampTranscriptOpen } from "./lampLayer.state";
 import { LampMediaPlayer } from "./LampMediaPlayer";
 import { LAMP_STATUS_LABEL, captionParts, stoppedAfterLine } from "./lampSpeech.logic";
@@ -84,26 +84,22 @@ function promptBoxUnder(overlay: HTMLElement | null) {
 function hideObstructingChatChrome(overlay: HTMLElement | null): () => void {
   const column = overlay?.closest("[data-chat-column]");
   if (!column) return () => {};
-  const hidden = [
-    ...column.querySelectorAll<HTMLElement>(
-      '.chat-scroll-to-bottom, .chat-banner-lane, [data-chat-composer-overlay="true"] [data-chat-composer-stack="true"] > .bottom-full',
-    ),
-  ];
-  for (const element of hidden) {
-    element.classList.add(...HIDDEN_UNDER_LAMP_CLASSES);
-  }
+  const restoreHidden = addLampClasses(
+    [
+      ...column.querySelectorAll<HTMLElement>(
+        '.chat-scroll-to-bottom, .chat-banner-lane, [data-chat-composer-overlay="true"] [data-chat-composer-stack="true"] > .bottom-full',
+      ),
+    ],
+    HIDDEN_UNDER_LAMP_CLASSES,
+  );
   const composerOverlay = column.querySelector<HTMLElement>('[data-chat-composer-overlay="true"]');
-  const isDraftHero = composerOverlay?.classList.contains("inset-0") === true;
-  if (isDraftHero && composerOverlay) {
-    composerOverlay.classList.add(...DRAFT_HERO_DOCKED_CLASSES);
-  }
+  const restoreDocked =
+    composerOverlay?.classList.contains("inset-0") === true
+      ? addLampClasses([composerOverlay], DRAFT_HERO_DOCKED_CLASSES)
+      : () => {};
   return () => {
-    for (const element of hidden) {
-      element.classList.remove(...HIDDEN_UNDER_LAMP_CLASSES);
-    }
-    if (isDraftHero && composerOverlay) {
-      composerOverlay.classList.remove(...DRAFT_HERO_DOCKED_CLASSES);
-    }
+    restoreHidden();
+    restoreDocked();
   };
 }
 
