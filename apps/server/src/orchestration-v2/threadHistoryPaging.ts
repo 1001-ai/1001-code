@@ -275,6 +275,24 @@ function isForkPersistentDynamicTool(item: HistoryRow["item"]): boolean {
   );
 }
 
+// The web timeline's standalone cards (STANDALONE_V2_ITEM_TYPES in apps/web/src/session-logic.ts).
+// Its pre-steer retention skips them, so a card between a reply and a steer must not hide the reply.
+const TIMELINE_CARD_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "fork",
+  "handoff",
+  "run_interrupt_request",
+  "run_interrupt_result",
+  "secret_request",
+  "feedback_request",
+  "handoff_request",
+  "link_request",
+  "subagent",
+]);
+
+function isTimelineCardItem(item: HistoryRow["item"]): boolean {
+  return TIMELINE_CARD_ITEM_TYPES.has(item.type) || isForkPersistentDynamicTool(item);
+}
+
 function isDeferrableWorkItem(item: HistoryRow["item"]): boolean {
   return (
     item.status === "completed" &&
@@ -468,7 +486,8 @@ function computeCompletedRunTurnFoldInfo<Row extends HistoryRow>(
       } else if (
         item.attemptStatus !== "superseded" &&
         item.type !== "system_notice" &&
-        item.type !== "checkpoint"
+        item.type !== "checkpoint" &&
+        !isTimelineCardItem(item)
       ) {
         lastNonSupersededOutputRow = row;
       }

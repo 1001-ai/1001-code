@@ -216,4 +216,21 @@ it("planDeferredWorkGroups retains memory_propose, board_add, mid-turn question 
   expect(foldedIds.has("item-5")).toBe(false);
   expect(foldedIds.has("item-6")).toBe(false);
   expect(foldedIds.has("item-8")).toBe(false);
+
+  // The web timeline draws a subagent as a card, so the reply before it still answers the steer.
+  const cardBeforeSteer = planDeferredWorkGroups(
+    [
+      makeRow(1, { type: "user_message", inputIntent: "turn_start", createdBy: "user" }),
+      makeRow(2, { type: "command_execution" }),
+      makeRow(3, { type: "command_execution" }),
+      makeRow(4, { type: "assistant_message", text: "Short update." }),
+      makeRow(5, { type: "subagent" }),
+      makeRow(6, { type: "user_message", inputIntent: "steer", createdBy: "user" }),
+      makeRow(7, { type: "command_execution" }),
+      makeRow(8, { type: "assistant_message", text: "Done." }),
+    ],
+    { mode: "turn", inlineLimit: 1 },
+  ).flatMap((group) => group.rows.map((row) => String(row.sourceItemId)));
+  expect(cardBeforeSteer).toContain("item-2");
+  expect(cardBeforeSteer).not.toContain("item-4");
 });
