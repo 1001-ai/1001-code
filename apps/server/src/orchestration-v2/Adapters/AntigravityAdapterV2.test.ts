@@ -4458,6 +4458,19 @@ describe("AntigravityAdapterV2 runtime restart", () => {
             Effect.provideService(SecureRandom.SecureRandom, crypto),
             Effect.map((runtime): RuntimeService => ({
               ...runtime,
+              start: () =>
+                runtime.start().pipe(
+                  Effect.tap((started) =>
+                    Effect.sync(() => {
+                      if (
+                        started.sessionStartMethod === "load" ||
+                        started.sessionStartMethod === "resume"
+                      ) {
+                        activations.push(started.sessionStartMethod);
+                      }
+                    }),
+                  ),
+                ),
               loadSession: (sessionId, options) =>
                 Effect.sync(() => void activations.push("load")).pipe(
                   Effect.andThen(runtime.loadSession(sessionId, options)),
@@ -4974,6 +4987,16 @@ describe("AntigravityAdapterV2 mid-turn restart recovery", () => {
               Effect.provideService(SecureRandom.SecureRandom, crypto),
               Effect.map((runtime): RuntimeService => ({
                 ...runtime,
+                start: () =>
+                  runtime.start().pipe(
+                    Effect.tap((started) =>
+                      Effect.sync(() => {
+                        if (started.sessionStartMethod === "resume") {
+                          resumedSessions.push(started.sessionId);
+                        }
+                      }),
+                    ),
+                  ),
                 handleSessionUpdate: (handler) =>
                   Effect.sync(() => {
                     sessionUpdate = handler;
@@ -5167,6 +5190,16 @@ describe("AntigravityAdapterV2 mid-turn restart recovery", () => {
             Effect.provideService(SecureRandom.SecureRandom, crypto),
             Effect.map((runtime): RuntimeService => ({
               ...runtime,
+              start: () =>
+                runtime.start().pipe(
+                  Effect.tap((started) =>
+                    Effect.sync(() => {
+                      if (started.sessionStartMethod === "resume") {
+                        resumedSessions.push(started.sessionId);
+                      }
+                    }),
+                  ),
+                ),
               resumeSession: (targetSessionId, activationOptions) =>
                 Effect.sync(() => void resumedSessions.push(targetSessionId)).pipe(
                   Effect.andThen(runtime.resumeSession(targetSessionId, activationOptions)),

@@ -10136,6 +10136,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         });
 
         let snapshotLoadedForSessionId: string | null = null;
+        let runtimeBoundSessionId: string | null = null;
         const snapshotLoadedSessionFor = (
           candidate: AcpSessionRuntime.AcpSessionRuntimeStartResult,
         ) =>
@@ -10154,7 +10155,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* Ref.set(runtimeRestartRequired, false);
             yield* reportStartupPhase(undefined);
             yield* Ref.set(activeSessionId, candidate.sessionId);
-            yield* Ref.set(resumedSessionAwaitingFirstPrompt, null);
+            runtimeBoundSessionId = candidate.sessionId;
+            yield* Ref.set(
+              resumedSessionAwaitingFirstPrompt,
+              candidate.sessionStartMethod === "resume" ? candidate.sessionId : null,
+            );
             yield* setActiveSessionSetup(candidate);
             yield* Ref.set(activeSelection, null);
             yield* Ref.set(activeInteractionMode, null);
@@ -10251,6 +10256,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               return yield* startAcpRuntime(input.threadId);
             });
         yield* Ref.set(activeSessionId, started.sessionId);
+        runtimeBoundSessionId = started.sessionId;
         yield* Ref.set(
           resumedSessionAwaitingFirstPrompt,
           Result.isSuccess(initialStart) &&
@@ -11634,6 +11640,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           yield* Ref.set(runtimeRestartRequired, false);
           yield* Ref.set(activeSessionId, null);
+          runtimeBoundSessionId = null;
           yield* Ref.set(resumedSessionAwaitingFirstPrompt, null);
           yield* Ref.set(activeSessionSetup, null);
           yield* resetPublishedCatalogKey;
@@ -11670,6 +11677,20 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               runtimeWorkspaceKey(input.runtimePolicy) !== runtimeSpawnedWorkspaceKey;
             if (!needsRestart && !workspaceChanged && currentSession === sessionId) {
               return undefined;
+            }
+            if (
+              !needsRestart &&
+              !workspaceChanged &&
+              currentSession === null &&
+              runtimeBoundSessionId === sessionId
+            ) {
+              if (input.resetSnapshot) yield* Ref.set(snapshot, emptySnapshotState());
+              const activated = yield* activateSession(sessionId, threadId);
+              yield* Ref.set(activeSessionId, activated.sessionId);
+              yield* Ref.set(loadingSessionId, null);
+              yield* setActiveSessionSetup(activated);
+              snapshotLoadedForSessionId = activated.sessionId;
+              return activated;
             }
             if (currentSession !== sessionId || workspaceChanged) {
               const currentTurn = yield* Ref.get(activeTurn);
@@ -11733,6 +11754,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       const previousScope = runtimeScope;
                       runtimeScope = undefined;
                       runtimeMcpBridge = undefined;
+                      runtimeBoundSessionId = null;
                       snapshotLoadedForSessionId = null;
                       yield* Ref.set(runtimeRestartRequired, true);
                       if (previousScope !== undefined) {
