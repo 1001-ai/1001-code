@@ -332,7 +332,7 @@ function PoolRow({ window, now }: { readonly window: LimitPoolWindow; readonly n
           ? null
           : usageLimitDisplayPercent(window.paceRemainingPercent, showUsed)
       }
-      value={`${displayed}%`}
+      value={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
       ariaValue={showUsed ? gt`${{ used: displayed }}% used` : gt`${{ left }}% left`}
       description={details}
       opensUsage

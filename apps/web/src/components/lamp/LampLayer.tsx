@@ -72,10 +72,39 @@ const PROMPT_BOX_RECEDED_CLASSES = [
   "hover:after:pointer-events-auto",
 ];
 
+const HIDDEN_UNDER_LAMP_CLASSES = ["opacity-0", "pointer-events-none"];
+const DRAFT_HERO_DOCKED_CLASSES = ["before:hidden", "justify-end", "pb-2"];
+
 function promptBoxUnder(overlay: HTMLElement | null) {
   return (
     overlay?.closest("[data-chat-column]")?.querySelector<HTMLElement>(PROMPT_BOX_SELECTOR) ?? null
   );
+}
+
+function hideObstructingChatChrome(overlay: HTMLElement | null): () => void {
+  const column = overlay?.closest("[data-chat-column]");
+  if (!column) return () => {};
+  const hidden = [
+    ...column.querySelectorAll<HTMLElement>(
+      '.chat-scroll-to-bottom, .chat-banner-lane, [data-chat-composer-overlay="true"] [data-chat-composer-stack="true"] > .bottom-full',
+    ),
+  ];
+  for (const element of hidden) {
+    element.classList.add(...HIDDEN_UNDER_LAMP_CLASSES);
+  }
+  const composerOverlay = column.querySelector<HTMLElement>('[data-chat-composer-overlay="true"]');
+  const isDraftHero = composerOverlay?.classList.contains("inset-0") === true;
+  if (isDraftHero && composerOverlay) {
+    composerOverlay.classList.add(...DRAFT_HERO_DOCKED_CLASSES);
+  }
+  return () => {
+    for (const element of hidden) {
+      element.classList.remove(...HIDDEN_UNDER_LAMP_CLASSES);
+    }
+    if (isDraftHero && composerOverlay) {
+      composerOverlay.classList.remove(...DRAFT_HERO_DOCKED_CLASSES);
+    }
+  };
 }
 
 function motionDuration() {
@@ -249,6 +278,7 @@ function LampLayerView({
     overlay.focus({ preventScroll: true });
     const promptBox = promptBoxUnder(overlay);
     promptBox?.classList.add(...PROMPT_BOX_RECEDED_CLASSES);
+    const restoreChrome = hideObstructingChatChrome(overlay);
     const uncover = coverLampChat(chat, [overlay, glass], VIEW_Z_INDEX, timing);
     const moves = [
       glass.animate([{ opacity: 0 }, { opacity: 1 }], timing),
@@ -262,6 +292,7 @@ function LampLayerView({
     ];
     return () => {
       promptBox?.classList.remove(...PROMPT_BOX_RECEDED_CLASSES);
+      restoreChrome();
       for (const animation of moves) animation.cancel();
       uncover();
     };

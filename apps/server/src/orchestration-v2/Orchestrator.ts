@@ -13859,6 +13859,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       turnItemTypes: ["user_message"],
       messageRoles: ["user"],
     });
+    const lockedRefusal = yield* lockedAgentCommandRefusal(
+      command,
+      projection.thread,
+      providerAdapters,
+    );
+    if (lockedRefusal !== null) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: lockedRefusal,
+      });
+    }
     const queuedRun = projection.runs.find((candidate) => candidate.id === command.runId);
     if (queuedRun === undefined || queuedRun.status !== "queued") {
       return yield* new OrchestratorDispatchError({

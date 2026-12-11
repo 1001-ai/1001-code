@@ -2421,6 +2421,7 @@ export const make = Effect.gen(function* () {
               reader.scan({
                 instances,
                 settings,
+                stateDir: config.stateDir,
                 windowStartMs: retentionCutoffMs,
                 retentionCutoffMs,
                 awaitRefresh: false,

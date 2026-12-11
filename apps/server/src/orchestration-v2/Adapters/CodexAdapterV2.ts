@@ -9,7 +9,7 @@ import {
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   liveAppCheckoutCodexContext,
-  QUESTION_CARD_INSTRUCTIONS,
+  questionCardCodexContext,
   replyMarkerCodexContext,
   backReferenceCodexContext,
 } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -1077,10 +1077,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             },
           )
         : {
-            t3_code_question_cards: {
-              kind: "application" as const,
-              value: QUESTION_CARD_INSTRUCTIONS,
-            },
+            ...questionCardCodexContext(),
             ...replyMarkerCodexContext(),
             ...backReferenceCodexContext(),
             ...liveAppCheckoutCodexContext(),

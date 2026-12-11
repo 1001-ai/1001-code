@@ -1,4 +1,5 @@
 import {
+  isMemoryProposeToolName,
   isProviderNativeSubagentThread,
   NonNegativeInt,
   type OrchestrationV2ProjectedTurnItem,
@@ -7,6 +8,7 @@ import {
   type ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
+import { questionCardsInMarkdown } from "@t3tools/shared/questionCards";
 import {
   findTerminalTurnFoldAssistantIndex,
   selectRetainedTurnFoldAssistantIds,
@@ -137,6 +139,7 @@ type HistoryRow = Pick<
     readonly hasAttachments?: boolean | undefined;
     readonly toolName?: string | null | undefined;
     readonly hasQuestionAnswer?: boolean | undefined;
+    readonly hasQuestionCards?: boolean | undefined;
     readonly questionAnswer?: unknown;
     readonly input?: unknown;
     readonly isWorkspacePreparation?: boolean | undefined;
@@ -261,10 +264,22 @@ export const DEFERRED_WORK_ITEM_TYPES = [
   "dynamic_tool",
 ] as const;
 
+const FORK_PERSISTENT_DYNAMIC_TOOL_RE =
+  /(?:^|[_.:/\s-])(?:t3_thread_launch|board_add|board_update|save_issue)$/i;
+
+function isForkPersistentDynamicTool(item: HistoryRow["item"]): boolean {
+  if (item.type !== "dynamic_tool" || item.toolName == null) return false;
+  return (
+    isMemoryProposeToolName(item.toolName) ||
+    FORK_PERSISTENT_DYNAMIC_TOOL_RE.test(item.toolName.trim())
+  );
+}
+
 function isDeferrableWorkItem(item: HistoryRow["item"]): boolean {
   return (
     item.status === "completed" &&
     item.persistentOutput !== true &&
+    !isForkPersistentDynamicTool(item) &&
     DEFERRED_WORK_ITEM_TYPES.some((type) => type === item.type)
   );
 }
@@ -403,6 +418,8 @@ function computeCompletedRunTurnFoldInfo<Row extends HistoryRow>(
     const replyEntries: TurnFoldReplyEntry[] = [];
     const replyEntryRowIndex: number[] = [];
     const finalAnswerIds: string[] = [];
+    const forkRetainedIds: string[] = [];
+    let lastNonSupersededOutputRow: Row | null = null;
     for (let index = 0; index < runRows.length; index += 1) {
       const row = runRows[index]!;
       const { item } = row;
@@ -410,6 +427,14 @@ function computeCompletedRunTurnFoldInfo<Row extends HistoryRow>(
       if (item.type === "assistant_message") {
         if (item.streaming === true) hasStreamingAssistant = true;
         if (item.phase === "final_answer") finalAnswerIds.push(String(row.sourceItemId));
+        if (
+          item.streaming !== true &&
+          !isWithdrawnAssistantItem(item) &&
+          (item.hasQuestionCards === true ||
+            (item.text !== undefined && questionCardsInMarkdown(item.text).length > 0))
+        ) {
+          forkRetainedIds.push(String(row.sourceItemId));
+        }
         if (!isWithdrawnAssistantItem(item)) {
           if (item.delivery === "async") {
             if (!isBlankSettledAssistantItem(item)) hasNonBlankAsyncAssistant = true;
@@ -419,6 +444,33 @@ function computeCompletedRunTurnFoldInfo<Row extends HistoryRow>(
         }
       } else if (item.type === "subagent" && !isTerminalSubagentStatus(item.status)) {
         hasLiveSubagent = true;
+      }
+      if (
+        item.type === "user_message" &&
+        (item.inputIntent === "steer" || item.inputIntent === "promoted_queued_to_steer")
+      ) {
+        const candidate = lastNonSupersededOutputRow;
+        if (
+          candidate !== null &&
+          candidate.item.type === "assistant_message" &&
+          candidate.item.attemptStatus !== "superseded" &&
+          candidate.item.streaming !== true &&
+          candidate.item.phase === undefined &&
+          candidate.item.status === "completed" &&
+          !isWithdrawnAssistantItem(candidate.item) &&
+          !isBlankSettledAssistantItem(candidate.item)
+        ) {
+          forkRetainedIds.push(String(candidate.sourceItemId));
+        }
+        lastNonSupersededOutputRow = null;
+      } else if (item.type === "user_message" || item.type === "notification") {
+        lastNonSupersededOutputRow = null;
+      } else if (
+        item.attemptStatus !== "superseded" &&
+        item.type !== "system_notice" &&
+        item.type !== "checkpoint"
+      ) {
+        lastNonSupersededOutputRow = row;
       }
       const replyEntry = rowToTurnFoldReplyEntry(row);
       if (replyEntry !== null) {
@@ -442,6 +494,7 @@ function computeCompletedRunTurnFoldInfo<Row extends HistoryRow>(
       retainedAssistantIds.add(String(runRows[terminalAssistantIndex]!.sourceItemId));
     }
     for (const id of finalAnswerIds) retainedAssistantIds.add(id);
+    for (const id of forkRetainedIds) retainedAssistantIds.add(id);
     for (const id of selectTurnFoldSteerAnswerIds(replyEntries, { includeConfirmingReply: true })) {
       retainedAssistantIds.add(id);
     }

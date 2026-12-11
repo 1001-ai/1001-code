@@ -71,6 +71,7 @@ interface ComposerStatusStripProps {
   /** Null hides the strip, as on a new thread that has nothing to report yet. */
   readonly threadId: ThreadId | null;
   readonly providerInstanceId: ProviderInstanceId | null;
+  readonly model?: string | null;
   readonly providers: readonly ServerProvider[];
   readonly sources: UsageLimitSourceSnapshots | undefined;
   readonly contextWindow: ContextWindowSnapshot | null;
@@ -104,6 +105,7 @@ export const ComposerStatusStrip = memo(function ComposerStatusStrip(
     props.providerInstanceId,
     props.providers,
     props.sources ?? EMPTY_SOURCES,
+    props.model ?? null,
   );
   const windows = limits ? pickLimitWindows(limits.windows) : [];
   const context = props.contextWindow;
@@ -310,7 +312,7 @@ const BOX_CLASS = cn(
   // Hiding collapses the box up under the card and fades its glass; showing reverses it.
   "transition-[grid-template-rows] duration-200 ease-drawer before:transition-opacity before:duration-200 before:ease-drawer not-data-open:before:opacity-0 motion-reduce:transition-none motion-reduce:before:transition-none",
   "before:pointer-events-none before:absolute before:inset-x-0 before:-top-[calc(1rem+1px)] before:bottom-0 before:-z-1",
-  "before:rounded-b-2xl before:border before:border-(--chat-composer-outline) before:mask-b-from-transparent before:mask-b-from-4 before:mask-b-to-black before:mask-b-to-4",
+  "before:rounded-b-2xl before:border before:border-(--chat-composer-contrast-outline) before:mask-b-from-transparent before:mask-b-from-4 before:mask-b-to-black before:mask-b-to-4",
   "before:bg-(--chat-composer-glass-surface)/(--glass-opacity) before:backdrop-blur-(--glass-blur) before:backdrop-saturate-(--glass-saturation)",
   "before:shadow-composer dark:before:shadow-composer-dark",
   "dark:supports-[(backdrop-filter:blur(1px))_or_(-webkit-backdrop-filter:blur(1px))]:before:bg-composer-seam-below",

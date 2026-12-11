@@ -418,7 +418,6 @@ export default defineConfig(({ command, mode }) => {
     assetsInclude: ["**/*.wasm"],
     plugins: [
       bootstrapTitlePlugin(),
-      productNamePlugin(),
       privateModulesPlugin(),
       privateWebIconsPlugin(),
       devCompressionPlugin(),
@@ -440,6 +439,8 @@ export default defineConfig(({ command, mode }) => {
       tanstackRouter({ autoCodeSplitting: true }),
       // Hashes each <T> and message template before React Compiler reads the file. Builds only until generaltranslation/gt#3093: it doubles dev start, and the runtime computes the same hashes.
       { ...gtCompiler(), apply: "build" },
+      // After gtCompiler so translation hashes keep matching upstream's source strings before "T3 Code" is rewritten.
+      productNamePlugin(),
       react({ compiler: true }),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),

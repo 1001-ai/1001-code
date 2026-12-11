@@ -50,5 +50,5 @@ export function questionCardCodexContext(): Record<
   string,
   { readonly kind: "application"; readonly value: string }
 > {
-  return { t3_code_questions: { kind: "application", value: QUESTION_CARD_INSTRUCTIONS } };
+  return { t3_code_question_cards: { kind: "application", value: QUESTION_CARD_INSTRUCTIONS } };
 }

@@ -139,10 +139,30 @@ it.effect("resolves the target driver from the adapter registry in lockedAgentCo
     expect(yield* lockedAgentCommandRefusal(toClaude, inboxOnAntigravity, adapters)).toBeNull();
     expect(yield* lockedAgentCommandRefusal(toClaudeWork, inbox, adapters)).toBeNull();
 
-    // Switching Inbox to Codex or an unregistered instance is refused.
+    // Switching Inbox to Codex or an unregistered instance is refused, including via queued-run.edit.
     expect(yield* lockedAgentCommandRefusal(toCodex, inbox, adapters)).toContain(
       "supported provider",
     );
+    expect(
+      yield* lockedAgentCommandRefusal(
+        {
+          type: "queued-run.edit",
+          modelSelection: { instanceId: codex, model: "gpt-5" },
+        },
+        inbox,
+        adapters,
+      ),
+    ).toContain("supported provider");
+    expect(
+      yield* lockedAgentCommandRefusal(
+        {
+          type: "queued-run.edit",
+          modelSelection: { instanceId: antigravity, model: "gemini-3.8-flash" },
+        },
+        voice,
+        adapters,
+      ),
+    ).toContain("cannot change");
     expect(
       yield* lockedAgentCommandRefusal(
         {

@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { makeThreadFind } from "./ThreadFind.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { questionCardsInMarkdown } from "@t3tools/shared/questionCards";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -2624,7 +2625,8 @@ const INLINE_WORK_OUTPUT = new RegExp(
   "i",
 );
 const TOOL_NAME_PREFIX = /"toolName":"/i;
-const INLINE_TOOL_NAME = /(?:delegate.task|send.to.user|t3.thread.launch)"/is;
+const INLINE_TOOL_NAME =
+  /(?:delegate.task|send.to.user|t3.thread.launch|memory.propose|board.add|board.update|save.issue)"/is;
 
 const isInlineWorkOutput = (payloadJson: string) => {
   if (INLINE_WORK_OUTPUT.test(payloadJson)) return true;
@@ -2788,6 +2790,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       readonly hasAttachments?: boolean;
       readonly toolName?: string | null;
       readonly hasQuestionAnswer?: boolean;
+      readonly hasQuestionCards?: boolean;
       readonly isWorkspacePreparation?: boolean;
       readonly isWorkflowSubagent?: boolean;
     };
@@ -4178,6 +4181,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               readonly assistant_delivery: string | null;
               readonly assistant_streaming: number | null;
               readonly assistant_has_attachments: number;
+              readonly assistant_question_text: string | null;
               readonly is_workflow_subagent: number;
               readonly tool_name: string | null;
               readonly has_question_answer: number;
@@ -4188,6 +4192,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 base.ordinal, base.persistent_output, base.attempt_id, base.attempt_status,
                 base.input_intent, base.created_by, base.message_id,
                 ${boundAssistantFoldTextSql(sql`base.assistant_raw_text`)} AS assistant_text,
+                CASE WHEN base.assistant_raw_text IS NOT NULL AND instr(base.assistant_raw_text, '**Q') > 0 THEN base.assistant_raw_text ELSE NULL END AS assistant_question_text,
                 base.assistant_phase, base.assistant_delivery, base.assistant_streaming,
                 base.assistant_has_attachments, base.is_workflow_subagent,
                 base.tool_name, base.has_question_answer, base.is_workspace_preparation
@@ -4271,6 +4276,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   ...(row.is_workflow_subagent === 1 ? { isWorkflowSubagent: true } : {}),
                   ...(row.tool_name === null ? {} : { toolName: row.tool_name }),
                   ...(row.has_question_answer === 1 ? { hasQuestionAnswer: true } : {}),
+                  ...(row.assistant_question_text !== null &&
+                  questionCardsInMarkdown(row.assistant_question_text).length > 0
+                    ? { hasQuestionCards: true }
+                    : {}),
                   ...(row.is_workspace_preparation === 1 ? { isWorkspacePreparation: true } : {}),
                 },
               };
@@ -8733,6 +8742,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           readonly assistant_delivery: string | null;
           readonly assistant_streaming: number | null;
           readonly assistant_has_attachments: number;
+          readonly assistant_question_text: string | null;
           readonly is_workflow_subagent: number;
           readonly tool_name: string | null;
           readonly has_question_answer: number;
@@ -8743,6 +8753,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           base.run_id,
           base.turn_item_id,
           ${boundAssistantFoldTextSql(sql`base.assistant_raw_text`)} AS assistant_text,
+          CASE WHEN base.assistant_raw_text IS NOT NULL AND instr(base.assistant_raw_text, '**Q') > 0 THEN base.assistant_raw_text ELSE NULL END AS assistant_question_text,
           base.assistant_phase,
           base.assistant_delivery,
           base.assistant_streaming,
@@ -8791,6 +8802,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             ...(row.is_workflow_subagent === 1 ? { isWorkflowSubagent: true } : {}),
             ...(row.tool_name === null ? {} : { toolName: row.tool_name }),
             ...(row.has_question_answer === 1 ? { hasQuestionAnswer: true } : {}),
+            ...(row.assistant_question_text !== null &&
+            questionCardsInMarkdown(row.assistant_question_text).length > 0
+              ? { hasQuestionCards: true }
+              : {}),
             ...(row.is_workspace_preparation === 1 ? { isWorkspacePreparation: true } : {}),
           });
         }

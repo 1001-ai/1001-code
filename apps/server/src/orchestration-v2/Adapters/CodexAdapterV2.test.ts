@@ -186,10 +186,11 @@ describe("CodexAdapterV2 runtime policy", () => {
               params.additionalContext?.["t3_code_runtime"] !== undefined,
               hasT3Mcp === true,
             );
-            // Question cards need no MCP server, so a turn without one still teaches the format.
-            assert.equal(
-              params.additionalContext?.["t3_code_question_cards"] !== undefined,
-              hasT3Mcp !== true,
+            // Question cards need no MCP server and always get their own entry.
+            assert.isDefined(params.additionalContext?.["t3_code_question_cards"]);
+            assert.notInclude(
+              params.additionalContext?.["t3_code_runtime"]?.value ?? "",
+              "<asking_the_user>",
             );
             // Codex's runtime entry is near its cap, so Re: lines always get their own entry.
             assert.isDefined(params.additionalContext?.["t3_code_reply_markers"]);

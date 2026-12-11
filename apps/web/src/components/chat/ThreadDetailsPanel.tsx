@@ -342,7 +342,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {density === "full" && !props.draftId && visible.launchedThreads ? (
                 <div
                   data-thread-details-unit
-                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t"
+                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [div:has([data-thread-details-block]:not(:empty))~&]:border-t"
                 >
                   <div data-thread-details-block>
                     <ThreadDetailsLaunchedThreads
@@ -356,7 +356,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {density === "full" && !props.draftId && visible.boardTasks ? (
                 <div
                   data-thread-details-unit
-                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t"
+                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [div:has([data-thread-details-block]:not(:empty))~&]:border-t"
                 >
                   <div data-thread-details-block>
                     <ThreadDetailsBoardTasks
@@ -371,7 +371,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {visible.subagents && props.isServerThread && !props.draftId ? (
                 <div
                   data-thread-details-unit
-                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t"
+                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [div:has([data-thread-details-block]:not(:empty))~&]:border-t"
                 >
                   <div data-thread-details-block>
                     <ThreadDetailsSubagents
@@ -385,7 +385,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               {visible.cost && props.isServerThread && !props.draftId ? (
                 <div
                   data-thread-details-unit
-                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]:not(:empty))~&]:border-t"
+                  className="not-has-[[data-thread-details-block]:not(:empty)]:hidden border-border/65 [div:has([data-thread-details-block]:not(:empty))~&]:border-t"
                 >
                   <div data-thread-details-block>
                     <ThreadDetailsCost

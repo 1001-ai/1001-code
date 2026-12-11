@@ -5,6 +5,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
   inboxAgentDigestOf,
   type OrchestrationV2Command,
   type OrchestrationV2ServerCommand,
@@ -20,6 +21,7 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { OrchestratorDispatchError } from "./Orchestrator.ts";
+import { planDeferredWorkGroups } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 
@@ -165,4 +167,53 @@ it("ThreadManagementService.withCreationProvenance strips voiceAgentOf from clie
     creationSource: "web",
   });
   expect(stamped).not.toHaveProperty("voiceAgentOf");
+});
+
+it("planDeferredWorkGroups retains memory_propose, board_add, mid-turn question cards, and short pre-steer replies", () => {
+  const threadId = ThreadId.make("thread-fold-regression");
+  const runId = "run-1";
+  const makeRow = (
+    ordinal: number,
+    item: Parameters<typeof planDeferredWorkGroups>[0][number]["item"],
+  ) => ({
+    position: ordinal - 1,
+    visibility: "local" as const,
+    sourceThreadId: threadId,
+    sourceItemId: TurnItemId.make(`item-${ordinal}`),
+    item: {
+      id: `item-${ordinal}`,
+      runId,
+      runStatus: "completed",
+      ordinal,
+      status: "completed" as const,
+      ...item,
+    },
+  });
+
+  const rows = [
+    makeRow(1, { type: "user_message", inputIntent: "turn_start", createdBy: "user" }),
+    makeRow(2, { type: "command_execution" }),
+    makeRow(3, { type: "dynamic_tool", toolName: "mcp__t3-code__memory_propose" }),
+    makeRow(4, { type: "command_execution" }),
+    makeRow(5, { type: "dynamic_tool", toolName: "mcp__t3-code__board_add" }),
+    makeRow(6, {
+      type: "assistant_message",
+      text: `${"x".repeat(500)}\n\n> **Q1 · Proceed?**\n>\n> - Yes\n> - No`,
+      hasQuestionCards: true,
+    }),
+    makeRow(7, { type: "command_execution" }),
+    makeRow(8, { type: "assistant_message", text: "Short update." }),
+    makeRow(9, { type: "user_message", inputIntent: "steer", createdBy: "user" }),
+    makeRow(10, { type: "command_execution" }),
+    makeRow(11, { type: "assistant_message", text: "Done." }),
+  ];
+
+  const groups = planDeferredWorkGroups(rows, { mode: "turn", inlineLimit: 1 });
+  const foldedIds = new Set(
+    groups.flatMap((group) => group.rows.map((row) => String(row.sourceItemId))),
+  );
+  expect(foldedIds.has("item-3")).toBe(false);
+  expect(foldedIds.has("item-5")).toBe(false);
+  expect(foldedIds.has("item-6")).toBe(false);
+  expect(foldedIds.has("item-8")).toBe(false);
 });

@@ -4571,6 +4571,7 @@ export default function ChatView(props: ChatViewProps) {
                                 isServerThread && !isDraftHeroState && !embedded ? threadId : null
                               }
                               providerInstanceId={activeProviderInstanceId}
+                              model={activeUsageModel}
                               providers={providerStatuses}
                               sources={serverConfig?.usageLimitSources}
                               contextWindow={activeContextWindow}
