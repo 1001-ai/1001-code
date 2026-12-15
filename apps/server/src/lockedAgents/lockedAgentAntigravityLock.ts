@@ -21,6 +21,7 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import { isInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
 import type { AntigravityAcpRuntimeInput } from "../provider/acp/AntigravityAcpSupport.ts";
 import { lockedAgentKindOf } from "./lockedAgentKind.ts";
+import { isVerifier } from "../workflows/verification.ts";
 
 /** The name of T3's MCP server in an Antigravity ACP session. */
 const T3_MCP_SERVER = "t3-code";
@@ -176,16 +177,16 @@ function stripShellMcpEnv(env: NodeJS.ProcessEnv | undefined): NodeJS.ProcessEnv
 }
 
 /**
- * Locks Antigravity ACP runtime input for locked agents to `t3-code` MCP tools only: disables
- * built-ins, client FS/terminal capabilities, extra MCP servers and shell-fallback env vars.
+ * Keep only the built-in server. A verifier also needs supervised shell and file reads.
  */
 export function lockAntigravityRuntimeInputForLockedAgent<
   Input extends Omit<AntigravityAcpRuntimeInput, "spawn" | "childProcessSpawner"> & {
     readonly processEnvironment?: NodeJS.ProcessEnv;
   },
 >(options: Input, thread: LockedThreadRef, memory?: string): Input {
+  const verifier = thread != null && isVerifier(typeof thread === "string" ? thread : thread.id);
   const kind = lockedKindFor(thread);
-  if (kind === null) return options;
+  if (!verifier && kind === null) return options;
   const {
     additionalDirectories: _additionalDirectories,
     extraRoots: _extraRoots,
@@ -200,25 +201,38 @@ export function lockAntigravityRuntimeInputForLockedAgent<
   const httpMcpServers = keepOnlyT3McpServers(options.httpMcpServers);
   return {
     ...kept,
-    clientFileReads: false,
+    clientFileReads: verifier,
     clientCapabilities: {
       ...kept.clientCapabilities,
-      fs: { readTextFile: false, writeTextFile: false },
-      terminal: false,
+      fs: { readTextFile: verifier, writeTextFile: false },
+      terminal: verifier,
     },
     ...(mcpServers === undefined ? {} : { mcpServers }),
     ...(acpMcpServers === undefined ? {} : { acpMcpServers }),
     ...(httpMcpServers === undefined ? {} : { httpMcpServers }),
     ...(cleanedEnv === undefined ? {} : { processEnvironment: cleanedEnv }),
-    sessionMeta: () => antigravityLockedSessionMeta(kind, memory),
+    sessionMeta: () =>
+      kind === null
+        ? {
+            antigravity: {
+              enabledTools: [
+                "run_command",
+                "view_file",
+                "read_file",
+                "list_directory",
+                "search_directory",
+                "find_file",
+              ],
+              eagerMcpServers: [T3_MCP_SERVER],
+            },
+          }
+        : antigravityLockedSessionMeta(kind, memory),
   } as unknown as Input;
 }
 
 /**
  * Wraps an Antigravity ACP runtime for a locked agent thread so it stays in `"default"` mode
- * (never `"yolo"` or `"auto_edit"`, so every tool call passes the client permission gate), refuses
- * any `fs/read_text_file` callback even if the agent calls it unadvertised, and keeps session
- * load/resume/fork activation options locked to T3's non-deferred MCP server.
+ * and keeps session load/resume/fork activation locked to the project's built-in MCP server.
  */
 export function lockAntigravityRuntimeForLockedAgent<
   Runtime extends Pick<
@@ -232,18 +246,21 @@ export function lockAntigravityRuntimeForLockedAgent<
       >
     >,
 >(runtime: Runtime, thread: LockedThreadRef): Runtime {
-  if (lockedKindFor(thread) === null) return runtime;
+  const verifier = thread != null && isVerifier(typeof thread === "string" ? thread : thread.id);
+  if (!verifier && lockedKindFor(thread) === null) return runtime;
   return {
     ...runtime,
     setMode: () => runtime.setMode("default"),
-    handleReadTextFile: () =>
-      runtime.handleReadTextFile(() =>
-        Effect.fail(
-          EffectAcpErrors.AcpRequestError.invalidParams(
-            "File access is disabled for this locked agent.",
+    handleReadTextFile: verifier
+      ? runtime.handleReadTextFile
+      : () =>
+          runtime.handleReadTextFile(() =>
+            Effect.fail(
+              EffectAcpErrors.AcpRequestError.invalidParams(
+                "File access is disabled for this locked agent.",
+              ),
+            ),
           ),
-        ),
-      ),
     ...(runtime.newSession === undefined
       ? {}
       : {

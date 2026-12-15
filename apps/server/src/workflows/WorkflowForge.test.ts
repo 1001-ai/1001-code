@@ -9,15 +9,21 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { StepReferences } from "./runReferences.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
+import { PreMergeVerification } from "./verification.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
 
 const projectId = ProjectId.make("project-1");
 const forge = WorkflowForge.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
+      Layer.mock(PreMergeVerification)({ requirePass: () => Effect.succeed("f".repeat(40)) }),
       Layer.mock(IssueService.IssueService)({ comment: () => Effect.void }),
       Layer.mock(PullRequestService.PullRequestService)({
-        runAction: () => Effect.void as never,
+        runAction: (input) =>
+          Effect.sync(() => {
+            assert.equal(input.expectedHeadSha, "f".repeat(40));
+            return undefined;
+          }),
         detail: () =>
           Effect.succeed({
             projectId,

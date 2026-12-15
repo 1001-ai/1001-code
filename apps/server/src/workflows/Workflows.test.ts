@@ -2,7 +2,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { ProjectId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -20,6 +27,17 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
+import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import * as VerificationWorkflow from "./PreMergeVerification.ts";
+import { VerificationCheckout } from "./VerificationCheckout.ts";
+import {
+  COUNCIL,
+  IMPLEMENTER,
+  PreMergeVerification,
+  VERIFICATION_WORKFLOW,
+} from "./verification.ts";
 import { daily, every, Tick, webhook, WebhookRequest } from "./triggers.ts";
 import { issues, pullRequests } from "./forgeApi.ts";
 import { cancel, runs, signalAll, start, withdraw } from "./stepServices.ts";
@@ -1160,6 +1178,280 @@ const status =
   (...statuses: ReadonlyArray<WorkflowRunStatus>) =>
   (run: WorkflowRun) =>
     statuses.includes(run.status);
+
+it.effect(
+  "pre-merge verification pins evidence, serializes attempts and requires human steering after three failures",
+  () =>
+    Effect.gen(function* () {
+      const { boot, agents, database } = yield* harness(undefined, ({ service }) => ({
+        ...service,
+        start: (input) =>
+          service.start(input).pipe(
+            Effect.map((turn) => ({
+              ...turn,
+              threadId: `workflow:verify:${input.origin.runId}`,
+            })),
+          ),
+      }));
+      const owner = ThreadId.make("owner");
+      const projectId = liveThreadShell(owner).projectId;
+      const caller = ProviderInstanceId.make("codex");
+      const verifier = ProviderInstanceId.make("antigravity");
+      const ref = { projectId, host: "github.com", repository: "acme/example", number: 7 };
+      const candidate = {
+        ...ref,
+        baseBranch: "main",
+        baseSha: "a".repeat(40),
+        headSha: "b".repeat(40),
+        url: "https://github.com/acme/example/pull/7",
+      };
+      const checks = [{ command: "test affected", observed: "one test passed" }];
+      const pass = {
+        verdict: "pass",
+        checks: [{ command: "test all", observed: "all passed" }],
+        findings: [],
+        inspection: "Exercised invalid input and the success path",
+        optimizations: [],
+      };
+      const findings = [
+        {
+          severity: "high" as const,
+          location: "parser.ts:7",
+          reproduction: "Parse an empty value",
+          impact: "Unhandled exception",
+          suggestedFix: "Check for an empty value first",
+        },
+      ];
+      const changes = { ...pass, verdict: "changes_requested" as const, findings };
+      const cleaned = new Set<string>();
+      const cancelledCleanup = yield* Deferred.make<void>();
+      let cancelledRun: string | undefined;
+      const messages: string[] = [];
+      let exitCode = 0;
+      let available = false;
+      const layer = VerificationWorkflow.layer.pipe(
+        Layer.provide(
+          Layer.mock(VerificationCheckout)({
+            resolve: () => Effect.sync(() => ({ ...candidate })),
+            prepare: (_candidate, runId) =>
+              Effect.succeed({ path: `/checkout/${runId}`, commit: "commit" }),
+            remove: (runId) =>
+              Effect.gen(function* () {
+                cleaned.add(runId);
+                if (runId === cancelledRun) yield* Deferred.succeed(cancelledCleanup, undefined);
+              }),
+            validate: () => Effect.void,
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ProviderRegistry)({
+            getProviders: Effect.sync(() =>
+              [IMPLEMENTER, ...(available ? [COUNCIL] : [])].map(({ driver, model }) => ({
+                driver: ProviderDriverKind.make(driver),
+                instanceId: ProviderInstanceId.make(driver),
+                enabled: true,
+                installed: true,
+                version: null,
+                status: "ready" as const,
+                auth: { status: "authenticated" as const },
+                checkedAt: "2026-01-01T00:00:00Z",
+                slashCommands: [],
+                skills: [],
+                models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+              })),
+            ),
+          }),
+        ),
+        Layer.provide(
+          Layer.mock(ThreadManagementService)({
+            getThreadShell: (id) => {
+              const runId = id.slice("workflow:verify:".length);
+              return Effect.succeed(
+                id === owner
+                  ? {
+                      ...liveThreadShell(id),
+                      modelSelection: { instanceId: caller, model: IMPLEMENTER.model },
+                    }
+                  : {
+                      ...liveThreadShell(id),
+                      worktreePath: `/checkout/${runId}`,
+                      modelSelection: { instanceId: verifier, model: COUNCIL.model },
+                      workflowRun: {
+                        environmentId: EnvironmentId.make("test"),
+                        runId,
+                        workflow: VERIFICATION_WORKFLOW,
+                        step: "Verify end to end",
+                      },
+                    },
+              );
+            },
+            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+            getThreadRecords: (id) =>
+              Effect.succeed({
+                runs: [
+                  {
+                    modelSelection:
+                      id === owner
+                        ? { instanceId: caller, model: IMPLEMENTER.model }
+                        : { instanceId: verifier, model: COUNCIL.model },
+                  },
+                ],
+                messages: [{ createdBy: "system", creationSource: "server" }],
+                turnItems: [
+                  {
+                    type: "command_execution",
+                    status: "completed",
+                    input: id === owner ? "/bin/zsh -lc 'test affected'" : "test all",
+                    exitCode: id === owner ? 0 : exitCode,
+                  },
+                ],
+              } as never),
+            sendToThread: (input) =>
+              Effect.sync(() => {
+                assert.equal(input.threadId, owner);
+                messages.push(input.text);
+                return {} as never;
+              }),
+          }),
+        ),
+        Layer.provide(database),
+      );
+      const service = Context.get(yield* Layer.build(layer), PreMergeVerification);
+      const read = () => service.verify({ ref, owner, caller, expectedHeadSha: candidate.headSha });
+      const start = () =>
+        service.verify({ ref, owner, caller, expectedHeadSha: candidate.headSha, checks });
+      const registered = [yield* service.definition];
+      const key = "Verify end to end/0";
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const spoof = yield* Effect.flip(
+            workflows.start(VERIFICATION_WORKFLOW, {}, { idempotencyKey: "fake" }),
+          );
+          assert.include(spoof.message, "pull_request_verify");
+          assert.equal((yield* read()).status, "required");
+          assert.include((yield* Effect.flip(start())).message, COUNCIL.model);
+          available = true;
+          const fabricated = yield* Effect.flip(
+            service.verify({
+              ref,
+              owner,
+              caller,
+              expectedHeadSha: candidate.headSha,
+              checks: pass.checks,
+            }),
+          );
+          assert.include(fabricated.message, "successful commands");
+          const [first, duplicate] = yield* Effect.all([start(), start()], {
+            concurrency: "unbounded",
+          });
+          assert.equal(first.runId, duplicate.runId);
+          const runId = first.runId!;
+          const turn = yield* agents.started(runId, key);
+          assert.equal(turn.model?.instanceId, verifier);
+          assert.equal(turn.model?.model, COUNCIL.model);
+          assert.deepStrictEqual(turn.launch?.workspace, {
+            type: "existing_worktree",
+            worktreePath: `/checkout/${runId}`,
+          });
+          assert.equal(turn.launch?.runtimeMode, "approval-required");
+          assert.notInclude(turn.prompt, "test affected");
+          yield* Effect.flip(service.requirePass(ref));
+          yield* agents.end(runId, key, { output: pass });
+          yield* workflows.waitFor(runId, status("completed"));
+          assert.isTrue(cleaned.has(runId));
+          assert.equal(yield* service.requirePass(ref), candidate.headSha);
+          candidate.baseSha = "c".repeat(40);
+          yield* Effect.flip(service.requirePass(ref));
+          assert.equal((yield* read()).status, "required");
+          exitCode = 1;
+          const failed = yield* start();
+          yield* agents.end(failed.runId!, key, { output: pass });
+          yield* workflows.waitFor(failed.runId!, status("completed"));
+          assert.equal((yield* read()).report?.verdict, "blocked");
+          assert.equal((yield* start()).runId, failed.runId);
+          yield* Effect.flip(service.requirePass(ref));
+          exitCode = 0;
+          const retry = yield* service.verify({
+            ref,
+            owner,
+            caller,
+            expectedHeadSha: candidate.headSha,
+            checks,
+            retryOf: failed.runId,
+          });
+          assert.equal(retry.attempt, 2);
+          yield* agents.end(retry.runId!, key, { output: changes });
+          yield* workflows.waitFor(retry.runId!, status("completed"));
+          assert.deepStrictEqual((yield* read()).report, changes);
+        }),
+        registered,
+      );
+      candidate.headSha = "d".repeat(40);
+      yield* boot(
+        Effect.gen(function* () {
+          const workflows = yield* Workflows.Workflows;
+          const cancelled = yield* start();
+          assert.equal(cancelled.attempt, 3);
+          yield* agents.started(cancelled.runId!, key);
+          cancelledRun = cancelled.runId!;
+          yield* workflows.cancel(cancelledRun);
+          yield* Deferred.await(cancelledCleanup);
+          assert.equal((yield* read()).status, "cancelled");
+          assert.isTrue(cleaned.has(cancelledRun));
+          const stale = yield* service.verify({
+            ref,
+            owner,
+            caller,
+            expectedHeadSha: candidate.headSha,
+            checks,
+            retryOf: cancelledRun,
+          });
+          assert.equal(stale.attempt, 3);
+          yield* agents.started(stale.runId!, key);
+          candidate.baseSha = "0".repeat(40);
+          assert.equal((yield* read()).status, "required");
+          const third = yield* start();
+          assert.equal((yield* workflows.get(stale.runId!)).run.status, "cancelled");
+          assert.equal(third.attempt, 3);
+          const id = third.runId!;
+          yield* agents.end(id, key, { output: changes });
+          const question = "Rethink the implementation";
+          yield* workflows.waitFor(id, (run) => run.detail === question);
+          assert.isTrue(cleaned.has(id));
+          assert.deepStrictEqual((yield* read()).report, changes);
+          candidate.headSha = "e".repeat(40);
+          assert.equal((yield* start()).status, "escalated");
+          const direction = { choice: "Hand off", reason: "Ask a parser specialist" };
+          yield* Effect.flip(workflows.cancel(id));
+          yield* Effect.flip(workflows.withdraw(id, question, { by: "agent" }));
+          yield* Effect.flip(workflows.answer(id, question, direction));
+          yield* workflows.answer(id, question, direction, {
+            label: "Laptop",
+            sessionId: "session",
+          });
+          yield* workflows.waitFor(id, status("completed"));
+          yield* Effect.flip(service.requirePass(ref));
+          assert.include(messages.at(-1)!, "direction");
+          assert.include((yield* read()).steering ?? "", "parser specialist");
+          const after = yield* start();
+          assert.equal(after.attempt, 1);
+          yield* agents.started(after.runId!, key);
+          candidate.headSha = "f".repeat(40);
+          yield* agents.end(after.runId!, key, { output: pass });
+          yield* workflows.waitFor(after.runId!, status("completed"));
+          assert.equal((yield* read()).status, "required");
+          yield* Effect.flip(service.requirePass(ref));
+          const current = yield* start();
+          assert.equal(current.attempt, 1);
+          yield* agents.end(current.runId!, key, { output: pass });
+          yield* workflows.waitFor(current.runId!, status("completed"));
+          assert.equal(yield* service.requirePass(ref), candidate.headSha);
+        }),
+        registered,
+      );
+    }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
 
 it.effect(
   "a failing step pauses its run, and resuming runs that step again and nothing before it",

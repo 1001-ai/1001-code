@@ -61,6 +61,9 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as WorkflowRuntime from "../workflows/WorkflowRuntime.ts";
+import * as WorkflowForge from "../workflows/WorkflowForge.ts";
+import * as VerificationCheckout from "../workflows/VerificationCheckout.ts";
+import * as PreMergeVerification from "../workflows/PreMergeVerification.ts";
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadLaunchService from "./ThreadLaunchService.ts";
@@ -327,6 +330,8 @@ const layerThreadImportProvided = ThreadImportService.layer.pipe(
   Layer.provide(Layer.merge(layerEventSink, layerThreadManagementProvided)),
 );
 const layerWorkflowsProvided = WorkflowRuntime.layer.pipe(
+  Layer.provide(WorkflowForge.layer),
+  Layer.provideMerge(PreMergeVerification.layer.pipe(Layer.provide(VerificationCheckout.layer))),
   Layer.provide(
     Layer.mergeAll(
       layerThreadLaunchProvided,

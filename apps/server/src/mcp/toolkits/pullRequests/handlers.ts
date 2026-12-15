@@ -52,6 +52,7 @@ import {
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
+import { AUTO_MERGE_REFUSAL, PreMergeVerification } from "../../../workflows/verification.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -379,6 +380,7 @@ const make = Effect.gen(function* () {
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
+  const verification = yield* PreMergeVerification;
   const git = yield* GitManager.GitManager;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -387,8 +389,8 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
-  const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
-    ?.maxRuntimeMode;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const maxRuntimeMode = settings.managedPolicy?.limits?.maxRuntimeMode;
 
   const commandId = (tag: string, threadId: ThreadId) =>
     random.uuidV4().pipe(
@@ -1468,15 +1470,50 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
+    pull_request_verify: McpToolAccess.writesOwnerWork(
+      "start a pre-merge verification workflow",
+      (input) =>
+        Effect.gen(function* () {
+          const { thread, ref } = yield* locate(input);
+          const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
+          if (
+            !caller ||
+            !(yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled
+          ) {
+            return yield* new PullRequestForgeError({
+              detail: "Enable Workflows in Settings → Labs and verify from the owning thread.",
+            });
+          }
+          return yield* verification
+            .verify({ ...input, ref, owner: thread.id, caller: caller.providerInstanceId })
+            .pipe(Effect.mapError(forgeFailure));
+        }),
+    ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const { target, ref } = yield* locate(input);
-        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
+        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : undefined;
+        let expectedHeadSha = input.expectedHeadSha;
+        if ((yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled) {
+          if (input.auto)
+            return yield* new PullRequestForgeError({
+              detail: AUTO_MERGE_REFUSAL,
+            });
+          for (const layer of stack?.expectedStackHeads ?? []) {
+            if (layer.number !== ref.number)
+              yield* verification
+                .requirePass({ ...ref, number: layer.number }, layer.headSha)
+                .pipe(Effect.mapError(forgeFailure));
+          }
+          expectedHeadSha = yield* verification
+            .requirePass(ref, input.expectedHeadSha)
+            .pipe(Effect.mapError(forgeFailure));
+        }
         yield* pullRequests
           .runAction({
             ...ref,
             action: input.auto === true ? "enable-auto-merge" : "merge",
-            expectedHeadSha: input.expectedHeadSha,
+            expectedHeadSha,
             ...(input.method === undefined ? {} : { mergeMethod: input.method }),
             ...stack,
           })

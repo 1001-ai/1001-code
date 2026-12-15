@@ -45,6 +45,7 @@ import {
   nextScheduledRunAt,
 } from "../scheduledTasks/Schedule.ts";
 import { currentScheduleId } from "./triggers.ts";
+import { VERIFICATION_QUESTION, VERIFICATION_WORKFLOW } from "./verification.ts";
 import { constantTimeEquals } from "../scheduledTasks/webhookVerification.ts";
 import {
   answerStamped,
@@ -345,6 +346,11 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
 
   const start: Workflows["Service"]["start"] = Effect.fn("Workflows.start")(
     function* (name, input, options) {
+      if (name === VERIFICATION_WORKFLOW && !options.preMerge) {
+        return yield* new WorkflowInputError({
+          problem: "Start pre-merge verification with pull_request_verify.",
+        });
+      }
       // A parent written against one version of a child must not get another one's payload.
       const found =
         options.version === undefined
@@ -1317,6 +1323,16 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
       if ("wait" in address && (yield* store.queuesForPlace(address.runId, address.wait))) {
         return yield* notForQueue(address.wait);
       }
+      if (
+        "wait" in address &&
+        address.wait === VERIFICATION_QUESTION &&
+        !options.answeredBySession &&
+        (yield* store.run(address.runId))?.workflow === VERIFICATION_WORKFLOW
+      ) {
+        return yield* new WorkflowInputError({
+          problem: "Answer verification questions in Workflows with a signed-in client.",
+        });
+      }
       return yield* signalWait(address, value, options);
     },
   );
@@ -1336,7 +1352,12 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   );
   const withdraw: Workflows["Service"]["withdraw"] = Effect.fn("Workflows.withdraw")(
     function* (runId, name, options) {
-      yield* requireRun(runId);
+      const row = yield* requireRun(runId);
+      if (row.workflow === VERIFICATION_WORKFLOW && name === VERIFICATION_QUESTION) {
+        return yield* new WorkflowInputError({
+          problem: "Answer the verification question in Workflows instead of withdrawing it.",
+        });
+      }
       const wait = yield* store.waitAt({ runId, wait: name });
       // Only a question: a plain wait is something a run sleeps on, not something it asked.
       if (wait === undefined || wait.request_json === null) return "not_open" as const;
@@ -1475,7 +1496,13 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
   });
   const cancel: Workflows["Service"]["cancel"] = Effect.fn("Workflows.cancel")(
     function* (runId, reason) {
-      yield* cancelRun(yield* requireRun(runId), reason, true);
+      const row = yield* requireRun(runId);
+      if (row.workflow === VERIFICATION_WORKFLOW && row.detail === VERIFICATION_QUESTION) {
+        return yield* new WorkflowInputError({
+          problem: "Give the owner direction in Workflows before closing verification.",
+        });
+      }
+      yield* cancelRun(row, reason, true);
     },
   );
 

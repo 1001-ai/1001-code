@@ -37,6 +37,8 @@ import * as GitManager from "../git/GitManager.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { PreMergeVerification } from "../workflows/verification.ts";
+import * as Workflows from "../workflows/Workflows.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import * as VoiceAgent from "../voiceAgent/VoiceAgent.ts";
@@ -168,6 +170,8 @@ it.effect(
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(PreMergeVerification)({}),
+              Workflows.layerDisabled,
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: () => Effect.succeed(false),
               }),
@@ -242,6 +246,15 @@ it.effect(
                 ),
             };
           });
+
+        const verifier = yield* session(ThreadId.make("workflow:verify:run"), "deferred-proxy");
+        expect(yield* verifier.listed).toEqual(["ci_logs", "pull_request_read"]);
+        expect(yield* verifier.ran("t3_thread_send", { threadId: CHAT, message: "Start" })).toBe(
+          false,
+        );
+        expect(yield* verifier.ran("pull_request_merge", { expectedHeadSha: "abc123" })).toBe(
+          false,
+        );
 
         const voice = yield* session(VOICE);
         expect(yield* voice.listed).toEqual([
