@@ -10172,33 +10172,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const startAcpRuntime = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
           resumeSessionId?: string,
-          policy?: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
         ) {
           if (resumeSessionId !== undefined) yield* Ref.set(loadingSessionId, resumeSessionId);
           const startup = Effect.gen(function* () {
-            yield* spawnAcpRuntime(threadId, resumeSessionId, policy);
-            if (policy !== undefined) {
-              let starting = true;
-              yield* wireAcpRuntimeFileSystem(
-                runtime,
-                Effect.sync(() => (starting ? policy : undefined)),
-              );
-              yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration), {
-                fileSystem: false,
-              });
-              return yield* runtime.start().pipe(
-                Effect.tap(() =>
-                  Effect.sync(() => {
-                    latestRuntimePolicy = policy;
-                  }),
-                ),
-                Effect.ensuring(
-                  Effect.sync(() => {
-                    starting = false;
-                  }),
-                ),
-              );
-            }
+            yield* spawnAcpRuntime(threadId, resumeSessionId);
             yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration));
             return yield* runtime.start();
           });
@@ -10358,6 +10335,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     replacementExit.value.started.sessionId,
                   );
                   yield* wireAcpRuntimeTerminalHandlers(replacementExit.value.replacementRuntime);
+                  yield* SubscriptionRef.set(advertisedCommandNames, new Map());
                   yield* commitSessionState(replacementExit.value.started);
                   if (resumeSessionId !== undefined) {
                     yield* Ref.set(loadingSessionId, replacementExit.value.started.sessionId);
@@ -10428,7 +10406,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           function* (
             threadId: ThreadId | null,
             candidate: AcpSessionRuntime.AcpSessionRuntimeStartResult,
-            options?: { readonly clearSnapshot?: boolean },
           ) {
             rememberTerminalEnvironment(candidate.sessionId, yield* readMcpContext(threadId));
             yield* Ref.set(runtimeRestartRequired, false);
@@ -10447,9 +10424,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             yield* Ref.set(deliveredAppContext, new Map());
             yield* Ref.set(compactionMarkers, new Map());
             yield* Ref.set(completedCompactionIds, new Set());
-            if (options?.clearSnapshot !== false) {
-              yield* Ref.set(snapshot, emptySnapshotState());
-            }
+            yield* Ref.set(snapshot, emptySnapshotState());
             snapshotLoadedForSessionId = snapshotLoadedSessionFor(candidate);
             yield* endReleasedTools("failed");
             yield* continuationPermit.withPermit(
@@ -10462,6 +10437,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 yield* Ref.set(runningBackgroundTaskIds, new Set());
                 yield* Ref.set(detachedBackgroundCommands, new Map());
                 yield* Ref.set(detachedUnawaitedTools, new Map());
+                yield* Ref.set(detachedAwaitedToolIds, new Set());
                 yield* Ref.set(endedBackgroundTaskIds, new Set());
                 yield* Ref.set(midTurnUnreportedCompletedTaskIds, new Set());
                 yield* Ref.set(handledBackgroundTaskIdsInActiveTurn, new Set());
@@ -12045,6 +12021,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           return true;
         });
 
+        // A second check under the callback permit protects work that arrived during startup.
+        const guardSessionReplacement = continuationPermit.withPermit(
+          Effect.gen(function* () {
+            if ((yield* Ref.get(activeTurn)) !== null || (yield* sessionHasPendingBackgroundWork)) {
+              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                driver,
+                detail: "Cannot replace ACP session while a turn or background work is active",
+              });
+            }
+          }),
+        );
+
         const ensureSessionActive = Effect.fnUntraced(function* (input: {
           readonly threadId: ThreadId | null;
           readonly sessionId: string;
@@ -12080,64 +12068,25 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               snapshotLoadedForSessionId = activated.sessionId;
               return activated;
             }
-            if (currentSession !== sessionId || workspaceChanged) {
-              const currentTurn = yield* Ref.get(activeTurn);
-              const pendingWork = yield* (
-                sessionRuntime.hasPendingBackgroundWork ?? Effect.succeed(false)
-              );
-              if (currentTurn !== null || pendingWork) {
-                return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                  driver,
-                  detail: "Cannot replace ACP session while a turn or background work is active",
-                });
-              }
-            }
+            const switching = currentSession !== sessionId || workspaceChanged;
+            if (switching) yield* guardSessionReplacement;
             if (!canLoadSession && !canResumeSession) {
               return yield* new ProviderAdapter.ProviderAdapterProtocolError({
                 driver,
                 detail: `ACP driver cannot load or resume session ${sessionId}`,
               });
             }
-            const guardActiveWork =
-              currentSession === sessionId && !workspaceChanged
-                ? undefined
-                : continuationPermit.withPermit(
-                    Effect.gen(function* () {
-                      const activeNow = yield* Ref.get(activeTurn);
-                      const bufferedNow = yield* Ref.get(wakeBuffer);
-                      const continuationNow = yield* Ref.get(continuationRequested);
-                      const runningNow = yield* Ref.get(runningBackgroundTaskIds);
-                      const unreportedNow = yield* Ref.get(midTurnUnreportedCompletedTaskIds);
-                      if (
-                        activeNow !== null ||
-                        bufferedNow.length > 0 ||
-                        continuationNow ||
-                        runningNow.size > 0 ||
-                        unreportedNow.size > 0
-                      ) {
-                        return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                          driver,
-                          detail:
-                            "Cannot replace ACP session while a turn or background work is active",
-                        });
-                      }
-                    }),
-                  );
             // Same-session workspace restarts reuse the session's slot directory, so tear down
             // the live runtime first instead of overlapping two processes on the same slot.
-            if (
-              needsRestart ||
-              currentSession === sessionId ||
-              runtimeBoundSessionId === sessionId
-            ) {
+            const closeFirst =
+              needsRestart || currentSession === sessionId || runtimeBoundSessionId === sessionId;
+            if (closeFirst) {
               if (!needsRestart) {
                 yield* runtimeCallbackPermit.withPermit(
                   Effect.uninterruptible(
                     Effect.gen(function* () {
                       yield* awaitAdmittedNativeResponses;
-                      if (guardActiveWork !== undefined) {
-                        yield* guardActiveWork;
-                      }
+                      if (switching) yield* guardSessionReplacement;
                       yield* quarantineNativeTransportAtGeneration(
                         yield* Ref.get(runtimeCallbackGeneration),
                       );
@@ -12170,15 +12119,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   yield* Ref.get(runtimeCallbackGeneration),
                 );
                 yield* advanceRuntimeCallbackGeneration;
+                yield* discardFailedRuntime;
               }
-              yield* Ref.set(snapshot, emptySnapshotState());
-              prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
-              const candidate = yield* startAcpRuntime(threadId, sessionId, candidatePolicy);
-              latestRuntimePolicy = candidatePolicy;
-              yield* commitReplacementSession(threadId, candidate, { clearSnapshot: false });
-              yield* Ref.set(loadingSessionId, null);
-              return candidate;
             }
+            // Stage session/load notifications until the previous session state has been cleared.
             prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
             return yield* startReplacementAcpRuntime(
               threadId,
@@ -12186,7 +12130,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               sessionId,
               {
                 runtimePolicy: candidatePolicy,
-                ...(guardActiveWork === undefined ? {} : { beforeCommit: guardActiveWork }),
+                ...(closeFirst ? {} : { beforeCommit: guardSessionReplacement }),
               },
             );
           }
@@ -13537,22 +13481,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               return yield* runtimeTransitionPermit.withPermit(
                 Effect.gen(function* () {
                   if (threadInput.forceNewNativeThread) {
-                    const currentTurn = yield* Ref.get(activeTurn);
-                    const pendingWork = yield* (
-                      sessionRuntime.hasPendingBackgroundWork ?? Effect.succeed(false)
-                    );
-                    if (currentTurn !== null || pendingWork)
-                      return yield* new ProviderAdapter.ProviderAdapterProtocolError({
-                        driver,
-                        detail:
-                          "Cannot replace ACP session while a turn or background work is active",
-                      });
+                    yield* guardSessionReplacement;
                     yield* awaitRuntimeTeardown();
                     const previousItemIdentityVersion = itemIdentityVersion;
                     itemIdentityVersion = 2;
                     prepareTerminalEnvironment(yield* readMcpContext(threadInput.threadId));
                     yield* startFreshSession(threadInput.threadId, {
                       runtimePolicy: threadInput.runtimePolicy,
+                      beforeCommit: guardSessionReplacement,
                     }).pipe(
                       Effect.tapError(() =>
                         Effect.sync(() => {
