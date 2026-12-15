@@ -17796,6 +17796,8 @@
     ["environment"],
     "? This stops running threads that share this sign-in. Thread history is kept."
   ],
+  "305c94a03a5b368c": "Shared with ~/.codex. Signing out here keeps the desktop application and CLI signed in.",
+  "3db6e7d7e027617c": "Isolated login. Signing in or out here won’t affect the desktop application or CLI.",
   "16eb9cfd35dd38cd": "The provider sign-in terminal is no longer available.",
   "918e0fc512a9f13b": "Could not send input to the provider sign-in terminal.",
   "3dc5298b137a9434": [

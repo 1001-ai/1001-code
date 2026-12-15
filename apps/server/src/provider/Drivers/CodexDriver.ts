@@ -72,6 +72,8 @@ import {
   resolveCodexHomeLayout,
 } from "./CodexHomeLayout.ts";
 import { makeManagedCodexProvider } from "./CodexManagedProvider.ts";
+import type * as ServerSettings from "../../serverSettings.ts";
+import { makeCodexLoginIsolation } from "../CodexLoginIsolation.ts";
 import { makeCodexCliAuth } from "../CodexCliAuth.ts";
 import { codexUsageReader } from "./codexUsage.ts";
 import * as CodexInstallation from "../CodexInstallation.ts";
@@ -156,6 +158,7 @@ export type CodexDriverEnv =
   | ModelCatalog.ModelCatalog
   | Path.Path
   | ProviderEventLoggers.ProviderEventLoggers
+  | ServerSettings.ServerSettingsService
   | ServerConfig.ServerConfig
   | ServerSecretStore.ServerSecretStore
   | ServerEnvironment.ServerEnvironmentIdentity
@@ -212,6 +215,7 @@ export const CodexDriver: ProviderDriver<
         ? { ...config, homePath: environmentHome }
         : config;
     const homeLayout = yield* resolveCodexHomeLayout(homeConfig);
+    const isolation = yield* makeCodexLoginIsolation(instanceId, host.paths.stateDir, homeLayout);
     const continuationIdentity = codexContinuationIdentity(homeLayout);
     const stampInstance = withInstanceIdentity({
       instanceId,
@@ -225,6 +229,7 @@ export const CodexDriver: ProviderDriver<
       // The vendor installer puts `codex` on PATH, so it cannot fill a custom binary path.
       setup: {
         canAuthenticate: true,
+        ...(isolation.loginScope ? { loginScope: isolation.loginScope } : {}),
         canInstall: ["", "codex"].includes(config.binaryPath.trim()),
       },
     });
@@ -360,6 +365,7 @@ export const CodexDriver: ProviderDriver<
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
     const auth = yield* makeCodexCliAuth({
       instanceId,
+      isolateOnLogout: isolation.isolate,
       credentialKey: `codex:${accountKey}`,
       launch: {
         binaryPath: effectiveConfig.binaryPath,
