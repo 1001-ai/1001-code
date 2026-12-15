@@ -2,14 +2,39 @@ import {
   codexFallbackId,
   isCodexAccount,
   isCodexFallbackTarget,
+  resolveProjectProviderInstanceEnabled,
+  type OrchestrationV2ThreadShell,
   ProviderInstanceId,
   ServerSettingsError,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 export const CODEX_FAILOVER_PREFIX = "codex-api-failover:";
+
+export function canResumeCodexLimit(
+  thread: OrchestrationV2ThreadShell,
+  settings: ServerSettings,
+  targetId: ProviderInstanceId | undefined,
+  now: DateTime.Utc,
+) {
+  const sourceId = thread.providerInstanceId;
+  const reset = thread.usageLimitResetAt;
+  return (
+    thread.lastErrorClass === "usage_limit" &&
+    !thread.latestRunStopRequested &&
+    !(thread.limitRecovery?.runId === thread.latestRunId && !thread.limitRecovery?.autoResume) &&
+    (thread.snoozedUntil == null || !DateTime.isGreaterThan(thread.snoozedUntil, now)) &&
+    // Honor automatic snooze even before the timed recovery worker has armed it.
+    !(settings.snoozeLimitedThreads && reset && Date.parse(reset) > DateTime.toEpochMillis(now)) &&
+    targetId === codexFallbackId(settings.providerInstances[sourceId]) &&
+    isCodexFallbackTarget(settings.providerInstances, sourceId, targetId) &&
+    resolveProjectProviderInstanceEnabled(settings, thread.projectId, sourceId) &&
+    resolveProjectProviderInstanceEnabled(settings, thread.projectId, targetId)
+  );
+}
 
 export const validateCodexFallbacks = Effect.fn("ServerSettings.validateCodexFallbacks")(function* (
   current: ServerSettings,

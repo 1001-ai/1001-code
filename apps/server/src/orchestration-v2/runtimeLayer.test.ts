@@ -8,7 +8,7 @@ import { WorkflowForge, unavailable as unavailableForge } from "../workflows/Wor
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
-import { codexFailoverCommand } from "./CodexFailoverWorker.ts";
+import { codexFailoverCommand, layer as codexFailoverLayer } from "./CodexFailoverWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -12589,7 +12589,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         const target = {
           ...source,
           instanceId: alternateInstanceId,
-          auth: { ...source.auth, type: "apiKey" },
+          auth: { ...source.auth, type: "apiKey", usesOpenAiApiKey: true as const },
         };
         const providers = [source, target];
         const settings = yield* service.updateSettings(
@@ -12609,32 +12609,126 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           lastErrorCode: "responseStreamDisconnected",
           lastError: "exceeded retry limit, last status: 429 Too Many Requests",
         };
-        assert.isNull(codexFailoverCommand(stalled, failed, settings, source, target));
-        const exhausted = {
-          ...source,
-          usageLimits: {
-            checkedAt: source.checkedAt,
-            windows: [{ id: "primary", label: "Session", kind: "session", usedPercent: 100 }],
-          },
+        const window = {
+          id: "primary",
+          label: "Session",
+          kind: "session",
+          usedPercent: 100,
         } as const;
-        assert.isNotNull(codexFailoverCommand(stalled, failed, settings, exhausted, target));
-        assert.isNull(
+        const limits = { checkedAt: source.checkedAt, windows: [window] };
+        for (const usageLimits of [
+          undefined,
+          { ...limits, checkedAt: DateTime.formatIso(DateTime.subtract(now, { seconds: 1 })) },
+          { ...limits, windows: [{ ...window, resetsAt: source.checkedAt }] },
+          { ...limits, unavailable: { reason: "probeFailed" as const } },
+        ]) {
+          assert.isNull(
+            codexFailoverCommand(
+              stalled,
+              failed,
+              settings,
+              { ...source, usageLimits },
+              target,
+              now,
+            ),
+          );
+        }
+        assert.isNotNull(
           codexFailoverCommand(
             stalled,
             failed,
             settings,
-            {
-              ...source,
-              usageLimits: { ...exhausted.usageLimits, unavailable: { reason: "probeFailed" } },
-            },
+            { ...source, usageLimits: limits },
             target,
+            now,
           ),
         );
         assert.isNull(
-          codexFailoverCommand(shell, failed, settings, source, { ...target, auth: source.auth }),
+          codexFailoverCommand(
+            shell,
+            failed,
+            settings,
+            source,
+            { ...target, auth: source.auth },
+            now,
+          ),
         );
-        const command = codexFailoverCommand(shell, failed, settings, source, target)!;
-        yield* orchestrator.dispatch(command);
+        assert.isNull(
+          codexFailoverCommand(
+            { ...shell, latestRunStopRequested: true },
+            failed,
+            settings,
+            source,
+            target,
+            now,
+          ),
+        );
+        assert.isNull(
+          codexFailoverCommand(
+            { ...shell, usageLimitResetAt: resetAt },
+            failed,
+            { ...settings, snoozeLimitedThreads: true },
+            source,
+            target,
+            now,
+          ),
+        );
+        const command = codexFailoverCommand(shell, failed, settings, source, target, now)!;
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make("failover:snooze"),
+          threadId,
+          snoozedUntil: resetAt,
+        });
+        yield* Effect.flip(
+          orchestrator.dispatch({ ...command, commandId: CommandId.make("failover:stale") }),
+        );
+        assert.isNotNull((yield* orchestrator.getThreadShell(threadId))!.snoozedUntil);
+        yield* orchestrator.dispatch({
+          type: "thread.unsnooze",
+          commandId: CommandId.make("failover:wake"),
+          threadId,
+          reason: "user",
+        });
+        const delivered = yield* Deferred.make<void>();
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const event: OrchestrationV2DomainEvent = {
+          id: EventId.make("failover:failed"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: failed,
+        };
+        const worker = codexFailoverLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              Layer.succeed(Orchestrator.OrchestratorV2, {
+                ...orchestrator,
+                streamDomainEvents: Stream.make(event),
+              }),
+              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                getInstance: (id) => {
+                  const instance =
+                    id === source.instanceId ? providerInstance : alternateProviderInstance;
+                  return Effect.succeed({
+                    ...instance,
+                    snapshot: {
+                      ...instance.snapshot,
+                      refresh: Effect.succeed(id === source.instanceId ? source : target),
+                    },
+                  });
+                },
+              }),
+              Layer.mock(ThreadManagementService.ThreadManagementService)({
+                dispatch: (input) =>
+                  threads
+                    .dispatch(input)
+                    .pipe(Effect.tap(() => Deferred.succeed(delivered, undefined))),
+              }),
+            ),
+          ),
+        );
+        yield* Deferred.await(delivered).pipe(Effect.provide(worker));
         yield* orchestrator.dispatch(command);
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(after.runs, 2);
@@ -12649,6 +12743,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
             settings,
             source,
             target,
+            now,
           ),
         );
         return;

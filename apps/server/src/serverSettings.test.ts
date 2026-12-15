@@ -259,9 +259,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       const target = {
         ...source,
         instanceId: ProviderInstanceId.make("api"),
-        auth: { ...source.auth, type: "apiKey" },
+        auth: { ...source.auth, type: "apiKey", usesOpenAiApiKey: true as const },
       };
-      const save = (fallbackInstanceId: string, type: string, enabled = true) =>
+      const save = (fallbackInstanceId: string, type: string, enabled = true, verified = true) =>
         service.updateSettings(
           {
             providerInstances: {
@@ -269,11 +269,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               [target.instanceId]: { driver, enabled },
             },
           },
-          [source, { ...target, auth: { ...target.auth, type } }],
+          [source, { ...target, auth: { ...(verified ? target.auth : source.auth), type } }],
         );
       for (const invalid of [
         save("api", "chatgpt"),
         save("api", "apiKey", false),
+        save("api", "apiKey", true, false),
         save("codex", "apiKey"),
         save("missing", "apiKey"),
       ]) {

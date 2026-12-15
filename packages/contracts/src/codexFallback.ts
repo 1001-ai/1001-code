@@ -23,6 +23,7 @@ export function isCodexAccount(provider: Account | undefined, type: "chatgpt" | 
     provider.enabled &&
     provider.auth.status === "authenticated" &&
     provider.auth.type === type &&
+    (type !== "apiKey" || provider.auth.usesOpenAiApiKey === true) &&
     provider.auth.endpoint === undefined
   );
 }

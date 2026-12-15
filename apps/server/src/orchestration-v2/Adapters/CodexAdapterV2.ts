@@ -36,7 +36,7 @@ import {
 import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
-  codexUsesOpenAiApi,
+  codexUsesOpenAiApiKey,
   codexDefaultReasoningEffortOverride,
   resolveCodexAppServerArgs,
 } from "../../provider/CodexProvider.ts";
@@ -8704,10 +8704,10 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               );
             if (turnInput.message.messageId.startsWith(CODEX_FAILOVER_PREFIX)) {
               // The account can change after discovery, including on an already running CLI.
-              const { account } = yield* client
+              const login = yield* client
                 .request("account/read", {})
                 .pipe(withAppServerDeadline("account/read"));
-              if (account?.type !== "apiKey" || !codexUsesOpenAiApi(config)) {
+              if (!codexUsesOpenAiApiKey(login, config)) {
                 return yield* toProtocolError("Codex fallback requires an OpenAI API-key login.");
               }
             }

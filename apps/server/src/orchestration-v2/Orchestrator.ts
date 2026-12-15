@@ -244,7 +244,7 @@ import {
 import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
+import { canResumeCodexLimit, CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { voiceAgentThread } from "../voiceAgent/voiceAgentThread.ts";
 import { lockedAgentCommandRefusal, lockedAgentMessage } from "../lockedAgents/lockedAgentGuard.ts";
@@ -8137,7 +8137,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (limited?.class !== "usage_limit" ||
             projection.thread.providerInstanceId !== source.providerInstanceId ||
             projection.thread.settledOverride === "settled" ||
-            threadShellFromProjection(projection).lastErrorClass !== "usage_limit")) ||
+            !canResumeCodexLimit(
+              threadShellFromProjection(projection),
+              yield* serverSettings.getSettings.pipe(mapDispatchError(command)),
+              command.modelSelection?.instanceId,
+              yield* DateTime.now,
+            ) ||
+            (yield* stopReachedRun(command, command.threadId, source.id)))) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||

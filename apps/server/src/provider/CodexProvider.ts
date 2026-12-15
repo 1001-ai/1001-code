@@ -108,11 +108,16 @@ function codexRouteBaseUrl(config: unknown): string | null | undefined {
   return provider ? (provider.base_url ?? null) : undefined;
 }
 
-export function codexUsesOpenAiApi(config: unknown): boolean {
+export function codexUsesOpenAiApiKey(
+  account: CodexSchema.V2GetAccountResponse,
+  config: unknown,
+): boolean {
+  if (!account.requiresOpenaiAuth || account.account?.type !== "apiKey") return false;
   const route = decodeCodexRoutingConfig(config);
   if (Option.isNone(route) || (route.value.model_provider ?? "openai") !== "openai") return false;
-  const baseUrl = route.value.openai_base_url;
-  return !baseUrl || URL.parse(baseUrl)?.origin === "https://api.openai.com";
+  return [route.value.openai_base_url, route.value.model_providers?.openai?.base_url].every(
+    (url) => url == null || URL.parse(url)?.origin === "https://api.openai.com",
+  );
 }
 
 function routesToNativeOpenai(config: unknown): boolean {
@@ -163,6 +168,7 @@ const CODEX_PRESENTATION = {
 
 export interface CodexAppServerProviderSnapshot {
   readonly account: CodexSchema.V2GetAccountResponse;
+  readonly usesOpenAiApiKey?: boolean;
   readonly endpoint?: string | undefined;
   readonly nativeUsage?: boolean;
   readonly rateLimits?: CodexRateLimitsProbe;
@@ -825,6 +831,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   return {
     account: accountResponse,
     endpoint: config ? codexCustomEndpoint(config) : undefined,
+    usesOpenAiApiKey: codexUsesOpenAiApiKey(accountResponse, config),
     nativeUsage,
     ...(rateLimits ? { rateLimits } : {}),
     version,
@@ -1145,7 +1152,7 @@ const makePendingCodexProvider = Effect.fn("CodexProvider.makePendingCodexProvid
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
 
 function accountProbeStatus(
-  { account, rateLimits }: CodexAppServerProviderSnapshot,
+  { account, rateLimits, usesOpenAiApiKey }: CodexAppServerProviderSnapshot,
   codexHome: string | undefined,
 ): {
   readonly status: Exclude<ServerProviderState, "disabled">;
@@ -1162,6 +1169,7 @@ function accountProbeStatus(
   const auth = {
     status: account.account ? ("authenticated" as const) : ("unknown" as const),
     ...(account.account?.type ? { type: account.account?.type } : {}),
+    ...(usesOpenAiApiKey ? { usesOpenAiApiKey: true as const } : {}),
     ...(authLabel ? { label: authLabel } : {}),
     ...(authEmail ? { email: authEmail } : {}),
     ...(workspaceId ? { workspaceId } : {}),

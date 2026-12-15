@@ -8,13 +8,14 @@ import {
   type OrchestrationV2ThreadShell,
   type ServerProvider,
   type ServerSettings,
-  resolveProjectProviderInstanceEnabled,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
-import { CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
+import { canResumeCodexLimit, CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
 import {
   classifyCodexManagedError,
   isCodexUsageLimitMessage,
@@ -51,25 +52,22 @@ export function codexFailoverCommand(
   settings: ServerSettings,
   source: ServerProvider,
   target: ServerProvider,
+  now: DateTime.Utc,
 ) {
   const sourceId = run.providerInstanceId;
-  const targetId = codexFallbackId(settings.providerInstances[sourceId]);
+  const targetId = target.instanceId;
   if (
     run.status !== "failed" ||
     run.userMessageId.startsWith(CODEX_FAILOVER_PREFIX) ||
     thread.status !== "failed" ||
     thread.latestRunId !== run.id ||
-    thread.lastErrorClass !== "usage_limit" ||
+    !canResumeCodexLimit(thread, settings, targetId, now) ||
     !confirmedLimit(thread, source) ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
     thread.pendingRuntimeRequest !== null ||
     thread.providerInstanceId !== sourceId ||
     source.instanceId !== sourceId ||
-    target.instanceId !== targetId ||
-    !isCodexFallbackTarget(settings.providerInstances, sourceId, targetId) ||
-    !resolveProjectProviderInstanceEnabled(settings, thread.projectId, sourceId) ||
-    !resolveProjectProviderInstanceEnabled(settings, thread.projectId, targetId) ||
     !isCodexAccount(source, "chatgpt") ||
     !isCodexAccount(target, "apiKey")
   )
@@ -97,41 +95,43 @@ export const layer = Layer.effectDiscard(
     const threads = yield* ThreadManagement.ThreadManagementService;
     const settings = yield* Settings.ServerSettingsService;
     const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+    const recoveries = yield* FiberMap.make<ThreadId>();
     const recover = Effect.fn("CodexFailoverWorker.recover")(function* (run: OrchestrationV2Run) {
       const current = yield* settings.getSettings;
       const sourceId = run.providerInstanceId;
       const targetId = codexFallbackId(current.providerInstances[sourceId]);
       if (!isCodexFallbackTarget(current.providerInstances, sourceId, targetId)) return;
       const thread = yield* orchestrator.getThreadShell(run.threadId);
-      if (
-        !thread ||
-        thread.lastErrorClass !== "usage_limit" ||
-        (thread.snoozedUntil != null &&
-          DateTime.isGreaterThan(thread.snoozedUntil, yield* DateTime.now))
-      )
-        return;
+      if (!thread || !canResumeCodexLimit(thread, current, targetId, yield* DateTime.now)) return;
       const source = yield* registry.getInstance(sourceId);
       const target = yield* registry.getInstance(targetId);
       if (!source?.enabled || !target?.enabled) return;
-      const sourceAccount = yield* source.snapshot.refresh;
-      if (!isCodexAccount(sourceAccount, "chatgpt")) return;
-      // A cached API-key login may have changed outside the application.
-      const targetAccount = yield* target.snapshot.refresh;
+      const [sourceAccount, targetAccount] = yield* Effect.all(
+        [source.snapshot.refresh, target.snapshot.refresh],
+        { concurrency: 2 },
+      );
+      const latest = yield* orchestrator.getThreadShell(run.threadId);
+      if (!latest) return;
       const command = codexFailoverCommand(
-        thread,
+        latest,
         run,
         yield* settings.getSettings,
         sourceAccount,
         targetAccount,
+        yield* DateTime.now,
       );
       if (command) yield* threads.dispatch(command);
     });
     yield* forkParked(
       Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
         event.type === "run.updated" && event.payload.status === "failed"
-          ? recover(event.payload).pipe(
-              Effect.catchCause(() =>
-                Effect.logWarning("Codex failover skipped", { runId: event.payload.id }),
+          ? FiberMap.run(
+              recoveries,
+              event.threadId,
+              recover(event.payload).pipe(
+                Effect.catchCause(() =>
+                  Effect.logWarning("Codex failover skipped", { runId: event.payload.id }),
+                ),
               ),
             )
           : Effect.void,
