@@ -258,11 +258,28 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
+// Server-owned edits run under the settings write lock so they cannot overwrite a concurrent save.
+type ProviderInstanceWrite =
+  | ProviderInstanceMutation
+  | {
+      readonly operation: "modify";
+      readonly instanceId: ProviderInstanceId;
+      readonly modify: (
+        current: ProviderInstanceConfig | undefined,
+      ) => ProviderInstanceConfig | undefined;
+    };
+
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
-  mutation: ProviderInstanceMutation,
+  mutation: ProviderInstanceWrite,
 ): ServerSettings {
   const providerInstances = { ...settings.providerInstances };
+  if (mutation.operation === "modify") {
+    const next = mutation.modify(providerInstances[mutation.instanceId]);
+    if (!next) return settings;
+    providerInstances[mutation.instanceId] = next;
+    return { ...settings, providerInstances };
+  }
   if (mutation.operation === "upsert" || mutation.operation === "create") {
     providerInstances[mutation.instanceId] = mutation.instance;
     return { ...settings, providerInstances };
@@ -319,7 +336,7 @@ function ensureSecretProviderWritesAllowed(
 
 function ensureProviderInstanceMutationAllowed(
   settings: ServerSettings,
-  mutation: ProviderInstanceMutation,
+  mutation: ProviderInstanceWrite,
   settingsPath: string,
 ): Effect.Effect<void, ServerSettingsError> {
   if (
@@ -354,7 +371,7 @@ export class ServerSettingsService extends Context.Service<
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly updateProviderInstance: (
-      mutation: ProviderInstanceMutation,
+      mutation: ProviderInstanceWrite,
       patch?: ServerSettingsPatch,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 

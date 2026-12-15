@@ -13,6 +13,8 @@ Click **Set up** next to Codex on the Welcome page, or **Add provider → Codex 
 
 If provider status checks time out on a slower machine, set `T3CODE_CODEX_PROBE_TIMEOUT_MS=60000` in the server environment and restart. See [Provider check timeouts](./install.md#provider-check-timeouts).
 
+When an existing Codex instance uses the shared `~/.codex` login, **Sign out** in **Settings → Providers** stops active sessions and gives that instance a separate login. The desktop application and CLI stay signed in. Sign in again here to resume your threads. To use the shared login again, clear **Shadow home path**.
+
 ## Use multiple accounts
 
 Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:

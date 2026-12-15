@@ -18133,6 +18133,8 @@
     ["environment"],
     " abmelden? Dadurch werden laufende Threads mit dieser Anmeldung beendet. Der Thread-Verlauf bleibt erhalten."
   ],
+  "305c94a03a5b368c": "Gemeinsame Anmeldung über ~/.codex. Wenn du dich hier abmeldest, bleibst du in der Desktop-Anwendung und der CLI angemeldet.",
+  "3db6e7d7e027617c": "Separate Anmeldung. Das An- und Abmelden hier hat keine Auswirkungen auf die Desktop-Anwendung oder die CLI.",
   "16eb9cfd35dd38cd": "Das Anmeldeterminal des Anbieters ist nicht mehr verfügbar.",
   "918e0fc512a9f13b": "Eingabe konnte nicht an das Anmeldeterminal des Anbieters gesendet werden.",
   "3dc5298b137a9434": [

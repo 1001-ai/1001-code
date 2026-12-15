@@ -300,6 +300,7 @@ export const ServerProvider = Schema.Struct({
   setup: Schema.optional(
     Schema.Struct({
       canAuthenticate: Schema.Boolean,
+      loginScope: Schema.optionalKey(Schema.Literals(["shared", "isolated"])),
       canInstall: Schema.Boolean,
       documentationUrl: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(2_048))),
     }),
