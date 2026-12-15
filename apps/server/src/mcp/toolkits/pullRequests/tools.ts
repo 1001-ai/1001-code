@@ -822,7 +822,7 @@ const ReviewPullRequestTool = Tool.make("pull_request_review", {
 
 const VerifyPullRequestTool = Tool.make("pull_request_verify", {
   description:
-    "Check pre-merge verification for expectedHeadSha. Pass checks (exact commands and observed results) to start the independent verification workflow. Omit checks to read its findings. To retry the same revision after a failure, also pass retryOf with the failed run id. Follow next.",
+    "Verify before merging. Give checks to start, omit to read. Retry the same revision with retryOf=runId. Follow next.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,
@@ -842,7 +842,7 @@ const VerifyPullRequestTool = Tool.make("pull_request_verify", {
 
 const MergePullRequestTool = Tool.make("pull_request_merge", {
   description:
-    "Merge a PR at expectedHeadSha (headSha in pull_request_read). When Workflows is enabled, pull_request_verify must pass on the current head and base first.",
+    "Merge a PR. Refuses if the head moved from expectedHeadSha (headSha in pull_request_read).",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     expectedHeadSha: TrimmedNonEmptyString,

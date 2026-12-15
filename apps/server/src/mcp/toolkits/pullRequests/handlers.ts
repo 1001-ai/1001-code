@@ -52,7 +52,11 @@ import {
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
-import { AUTO_MERGE_REFUSAL, PreMergeVerification } from "../../../workflows/verification.ts";
+import {
+  AUTO_MERGE_REFUSAL,
+  PreMergeVerification,
+  VERIFICATION_REQUIRED,
+} from "../../../workflows/verification.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -856,6 +860,13 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  const nextAfterLink = (thread: OrchestrationV2ThreadShell) =>
+    thread.lineage.relationshipToParent === "subagent"
+      ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
+      : McpInvocationContext.verificationEnabled()
+        ? { next: VERIFICATION_REQUIRED }
+        : {};
+
   const linkToThread = Effect.fn("PullRequestsToolkit.linkToThread")(function* (
     thread: OrchestrationV2ThreadShell,
     target: ResolvedTarget,
@@ -885,10 +896,7 @@ const make = Effect.gen(function* () {
     link_pull_request: writesThread((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestLinkFailedError, input.threadId);
-        const next =
-          thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {};
+        const next = nextAfterLink(thread);
         const project = yield* projectOf(thread, PullRequestLinkFailedError);
         const target = yield* resolveTarget(input, project);
         const existing = threadPullRequestsOf(thread).find((link) =>
@@ -958,9 +966,7 @@ const make = Effect.gen(function* () {
           alreadyLinked: byRepository(alreadyLinked),
           linkedCount: targets.length,
           ...(invalidUrls.length > 0 ? { invalidUrls } : {}),
-          ...(thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {}),
+          ...nextAfterLink(thread),
         };
       }),
     ),
@@ -1337,9 +1343,7 @@ const make = Effect.gen(function* () {
           headBranch: created.headBranch,
           created: created.status === "created",
           ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
-          ...(thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {}),
+          ...nextAfterLink(thread),
         };
       }),
     ),

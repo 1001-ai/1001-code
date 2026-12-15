@@ -33,6 +33,7 @@ import {
   type Review,
   sameRevision,
   VERIFICATION_QUESTION,
+  VERIFICATION_REQUIRED,
   VERIFICATION_WORKFLOW,
   VerificationError,
   VerificationInput,
@@ -52,8 +53,6 @@ const decodeReport = Schema.decodeUnknownOption(Report);
 const VERDICT = "Verification report";
 const ESCALATION =
   "Stop retrying. Rethink the implementation and ask a person in Workflows → Needs you to steer a handoff, split the work into tasks or consult another project. Do not merge.";
-const REQUIRED =
-  "Run targeted checks on the final implementation, then call pull_request_verify with expectedHeadSha and checks. Only merge after it passes, or leave the merge to a person.";
 
 // Codex records the shell invocation, while the owner knows the script it passed to the shell.
 function executedCommands(input: string): string[] {
@@ -434,7 +433,7 @@ const make = Effect.gen(function* () {
               ? "cancelled"
               : "failed";
     const next = {
-      required: REQUIRED,
+      required: VERIFICATION_REQUIRED,
       passed:
         "This revision passed. Merge only if authorized and all other review requirements are satisfied.",
       running:

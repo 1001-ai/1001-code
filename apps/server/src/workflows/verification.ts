@@ -15,6 +15,8 @@ import type { Workflows } from "./Workflows.ts";
 export const VERIFICATION_WORKFLOW = "pre-merge-verification";
 export const MAX_ATTEMPTS = 3;
 export const VERIFICATION_QUESTION = "Rethink the implementation";
+export const VERIFICATION_REQUIRED =
+  "After implementation run targeted checks. Before merging, call pull_request_verify with the final expectedHeadSha and checks (exact successful commands from this turn and observed results). Follow next. Fix findings, verify again and leave any override to a person. Do not bypass with a forge CLI.";
 export const AUTO_MERGE_REFUSAL =
   "Auto-merge can include later pushes. Watch the PR and merge the verified revision when checks pass.";
 export const IMPLEMENTER = { driver: "codex", model: "gpt-6.3-astra" } as const;

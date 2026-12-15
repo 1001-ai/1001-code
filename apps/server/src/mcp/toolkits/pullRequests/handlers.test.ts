@@ -266,7 +266,10 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...invocation(capabilities),
+        workflows: options.verification !== undefined,
+      }),
       Effect.provide(layerDependencies),
     );
   return { commands, guideRequests, call };
@@ -970,6 +973,10 @@ describe("source control tools", () => {
           summary: () => Effect.succeed({ state: "merged" } as never),
         },
       });
+      const linked = yield* harness.call("link_pull_request", {
+        url: "https://github.com/acme/example/pull/42",
+      });
+      expect(linked.next).toContain("pull_request_verify");
       const head = { expectedHeadSha: "fffffff" };
       const status = yield* harness.call("pull_request_verify", head, [
         "pull-requests",
