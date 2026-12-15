@@ -537,14 +537,10 @@ it("formats Inbox prompts with project memory (and inline instructions on older 
 });
 
 const layerSession = Layer.mergeAll(
-  NodeServices.layer,
-  NodeCrypto.layer,
   IdAllocator.layer,
   McpProviderSessions.layer,
-  TestProviderHost.layer().pipe(
-    Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  ),
-);
+  TestProviderHost.layer(),
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 it.effect("locks an Inbox thread end-to-end through AntigravityAdapterV2", () =>
   Effect.gen(function* () {

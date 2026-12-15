@@ -83,7 +83,6 @@ const personalAuth = {
 const layerBase = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-agy-isolation-cfg-",
 }).pipe(
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   Layer.provideMerge(
     Layer.succeed(
       HttpClient.HttpClient,
@@ -105,6 +104,7 @@ const layerBase = ServerConfig.layerTest(process.cwd(), {
   Layer.provideMerge(ModelManifest.layerTest),
   Layer.provideMerge(IdAllocator.layer),
   Layer.provideMerge(McpProviderSessions.layer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 const layerDriver = ProviderHostLive.layer.pipe(
   Layer.provideMerge(ServerSecretStore.layer),

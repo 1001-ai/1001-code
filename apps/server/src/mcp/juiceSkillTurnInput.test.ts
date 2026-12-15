@@ -21,6 +21,7 @@ import {
 } from "@t3tools/shared/juiceConnector";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import { FetchHttpClient } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -278,7 +279,7 @@ it.live(
         const layer = McpClientOAuth.layer.pipe(
           Layer.provide(ServerSecretStore.layer),
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-juice-oauth-" })),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
         );
 
         const resolved: ResolvedMcpServer = {

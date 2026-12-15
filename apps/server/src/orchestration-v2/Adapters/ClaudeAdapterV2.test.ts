@@ -7337,14 +7337,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           assert.equal(harness.processQueues.length, 2);
           assert.notInclude(append(), "Prefer neither.");
         }).pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              IdAllocator.layer,
-              McpProviderSessions.layer,
-              NodeServices.layer,
-              NodeCrypto.layer,
-            ),
-          ),
+          Effect.provide(layerAdapterTest),
         ),
       ),
   );

@@ -38,11 +38,8 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { voiceAgentThread } from "../voiceAgent/voiceAgentThread.ts";
 
-const layerTest = Layer.mergeAll(
-  IdAllocator.layer,
-  McpProviderSessions.layer,
-  NodeServices.layer,
-  NodeCrypto.layer,
+const layerTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 const resultMessage = (sessionId: string): SDKResultMessage => ({
@@ -315,7 +312,10 @@ it.effect(
           expect(entry.options.strictMcpConfig).toBe(true);
           expect(Object.keys(entry.options.mcpServers ?? {})).toEqual(["t3-code"]);
           expect(entry.options.settingSources).toEqual(["user"]);
-          expect(entry.options.extraArgs).toEqual({ "thinking-display": "summarized" });
+          expect(entry.options.extraArgs).toEqual({
+            "no-chrome": null,
+            "thinking-display": "summarized",
+          });
           expect(entry.options.systemPrompt).toBe(
             `${INBOX_AGENT_INSTRUCTIONS}\n\n<memory>v${index + 1}</memory>`,
           );
