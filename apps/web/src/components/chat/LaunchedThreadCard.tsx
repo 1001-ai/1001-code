@@ -34,7 +34,7 @@ import {
 } from "./launchedThread.logic";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
-import { EnvironmentSubagentAvatar, SubagentElapsed } from "./V2LifecycleRow";
+import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 import { WorkLogBlock } from "./WorkLog";
 
 const STATUS_META: Record<
@@ -165,7 +165,7 @@ export function LaunchedThreadCard(props: {
       ) : null}
       {showElapsed ? (
         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          <SubagentElapsed agent={live.timing} />
+          <AgentElapsed agent={live.timing} />
         </span>
       ) : null}
       {open !== null ? (
@@ -364,7 +364,7 @@ export const LaunchedThreadGroup = memo(function LaunchedThreadGroup({
           </span>
           {showElapsed ? (
             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              <SubagentElapsed agent={timing} />
+              <AgentElapsed agent={timing} />
             </span>
           ) : null}
           <ChevronDownIcon
