@@ -35,6 +35,7 @@ import {
   VERIFICATION_QUESTION,
   VERIFICATION_REQUIRED,
   VERIFICATION_WORKFLOW,
+  VERIFIER_MODES,
   VerificationError,
   VerificationInput,
   VerificationResult,
@@ -48,9 +49,8 @@ import * as WorkflowStore from "./WorkflowStore.ts";
 
 const decodeInput = Schema.decodeOption(Schema.fromJsonString(VerificationInput));
 const decodeResult = Schema.decodeOption(Schema.fromJsonString(VerificationResult));
-const decodeReport = Schema.decodeUnknownOption(Report);
+const decodeQuestion = Schema.decodeOption(Schema.fromJsonString(Schema.Struct({ data: Report })));
 
-const VERDICT = "Verification report";
 const ESCALATION =
   "Stop retrying. Rethink the implementation and ask a person in Workflows → Needs you to steer a handoff, split the work into tasks or consult another project. Do not merge.";
 
@@ -278,9 +278,8 @@ const make = Effect.gen(function* () {
         model: COUNCIL.model,
         options: [{ id: "thought_level", value: "high" }],
       },
-      interactionMode: "default",
+      ...VERIFIER_MODES,
       workspace: { type: "existing_worktree", worktreePath: prepared.value.path },
-      runtimeMode: "approval-required",
       timeout: "45 minutes",
       brief: brief(candidate),
       returns: Report,
@@ -337,16 +336,11 @@ const make = Effect.gen(function* () {
           );
           return { verdict: "superseded" as const, summary: "The PR changed during verification." };
         }
-        const report = yield* step(
-          VERDICT,
-          { returns: Report },
-          Effect.succeed(
-            revision.outcome === "failed"
-              ? { verdict: "blocked" as const, reason: revision.reason }
-              : review,
-          ),
-        );
-        const result = { verdict: report.verdict, summary: summaryOf(report) };
+        const report =
+          revision.outcome === "failed"
+            ? { verdict: "blocked" as const, reason: revision.reason }
+            : review;
+        const result = { verdict: report.verdict, summary: summaryOf(report), report };
         const escalate = report.verdict !== "pass" && attempt >= MAX_ATTEMPTS;
         const outcome =
           report.verdict === "pass"
@@ -415,7 +409,7 @@ const make = Effect.gen(function* () {
       ? Option.getOrUndefined(decodeResult(row.result_json))
       : undefined;
     const same = previous !== undefined && sameRevision(candidate, previous.candidate);
-    const passed = row?.status === "completed" && result?.verdict === "pass";
+    const passed = row?.status === "completed" && result?.report?.verdict === "pass";
     const attempt = previous?.attempt ?? 0;
     const escalated = row?.ended_at === null && row.detail === VERIFICATION_QUESTION;
     const active = row?.ended_at === null;
@@ -454,6 +448,7 @@ const make = Effect.gen(function* () {
         ? "Follow the human direction in steering before starting another verification. " + next
         : next,
       ...(row ? { runId: row.run_id } : {}),
+      ...(same && result?.report ? { report: result.report } : {}),
       ...(result?.steering ? { steering: result.steering } : {}),
     };
     // Persist the failure budget on the next run. Cancellation and an obsolete candidate cost no attempt.
@@ -479,20 +474,13 @@ const make = Effect.gen(function* () {
       (state.status === "failed" || state.status === "cancelled") &&
       request.retryOf === state.runId;
     if (!request.checks || (state.status !== "required" && !retry)) {
-      if (!state.runId || !["escalated", "passed", "failed"].includes(state.status)) return state;
-      const run = yield* workflows
-        .get(state.runId)
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new VerificationError({ problem: "Could not read the verification report.", cause }),
-          ),
-        );
-      const report = run.steps.find((entry) => entry.name === VERDICT)?.result;
-      return {
-        ...state,
-        report: Option.getOrUndefined(decodeReport(report)),
-      };
+      if (state.status !== "escalated" || !state.runId) return state;
+      // Step previews are shortened. Until the run ends, the open question holds the full report.
+      const wait = yield* store.waitAt({ runId: state.runId, wait: VERIFICATION_QUESTION });
+      const question = wait?.request_json
+        ? Option.getOrUndefined(decodeQuestion(wait.request_json))
+        : undefined;
+      return question ? { ...state, report: question.data } : state;
     }
     const owner = yield* ownerOf(request.owner);
     if (

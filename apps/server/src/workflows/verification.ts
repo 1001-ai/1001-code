@@ -14,6 +14,10 @@ import type { Workflows } from "./Workflows.ts";
 
 export const VERIFICATION_WORKFLOW = "pre-merge-verification";
 export const MAX_ATTEMPTS = 3;
+export const VERIFIER_MODES = {
+  runtimeMode: "approval-required",
+  interactionMode: "default",
+} as const;
 export const VERIFICATION_QUESTION = "Rethink the implementation";
 export const VERIFICATION_REQUIRED =
   "After implementation run targeted checks. Before merging, call pull_request_verify with the final expectedHeadSha and checks (exact successful commands from this turn and observed results). Follow next. Fix findings, verify again and leave any override to a person. Do not bypass with a forge CLI.";
@@ -119,6 +123,7 @@ export type Report = typeof Report.Type;
 export const VerificationResult = Schema.Struct({
   verdict: Schema.Literals(["pass", "changes_requested", "blocked", "superseded"]),
   summary: Schema.String,
+  report: Schema.optional(Report),
   steering: Schema.optional(Schema.String),
 });
 

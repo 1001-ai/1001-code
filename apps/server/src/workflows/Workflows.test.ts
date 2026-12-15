@@ -1222,7 +1222,16 @@ it.effect(
           suggestedFix: "Check for an empty value first",
         },
       ];
-      const changes = { ...pass, verdict: "changes_requested" as const, findings };
+      // A detailed report is larger than a workflow step's 8,000-character display preview.
+      const changes = {
+        ...pass,
+        verdict: "changes_requested" as const,
+        findings,
+        checks: Array.from({ length: 10 }, (_, index) => ({
+          command: `test failure-${index}`,
+          observed: "unexpected result ".repeat(50).trim(),
+        })),
+      };
       const cleaned = new Set<string>();
       const cancelledCleanup = yield* Deferred.make<void>();
       let cancelledRun: string | undefined;

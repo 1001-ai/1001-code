@@ -27,6 +27,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type { Tool } from "effect/ai";
 
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -56,6 +57,7 @@ import {
   AUTO_MERGE_REFUSAL,
   PreMergeVerification,
   VERIFICATION_REQUIRED,
+  VERIFIER_MODES,
 } from "../../../workflows/verification.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -860,6 +862,24 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  const verify = Effect.fn("PullRequestsToolkit.verify")(function* (
+    input: Tool.Parameters<typeof PullRequestsToolkit.tools.pull_request_verify>,
+  ) {
+    const { thread, ref } = yield* locate(input);
+    const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
+    if (
+      !caller ||
+      !(yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled
+    ) {
+      return yield* new PullRequestForgeError({
+        detail: "Enable Workflows in Settings → Labs and verify from the owning thread.",
+      });
+    }
+    return yield* verification
+      .verify({ ...input, ref, owner: thread.id, caller: caller.providerInstanceId })
+      .pipe(Effect.mapError(forgeFailure));
+  });
+
   const nextAfterLink = (thread: OrchestrationV2ThreadShell) =>
     thread.lineage.relationshipToParent === "subagent"
       ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
@@ -1474,24 +1494,12 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
-    pull_request_verify: McpToolAccess.writesOwnerWork(
-      "start a pre-merge verification workflow",
-      (input) =>
-        Effect.gen(function* () {
-          const { thread, ref } = yield* locate(input);
-          const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
-          if (
-            !caller ||
-            !(yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled
-          ) {
-            return yield* new PullRequestForgeError({
-              detail: "Enable Workflows in Settings → Labs and verify from the owning thread.",
-            });
-          }
-          return yield* verification
-            .verify({ ...input, ref, owner: thread.id, caller: caller.providerInstanceId })
-            .pipe(Effect.mapError(forgeFailure));
-        }),
+    pull_request_verify: McpToolAccess.either(
+      (input) => input.checks === undefined,
+      McpToolAccess.readsAsCaller(verify),
+      McpToolAccess.startsThreads(() => VERIFIER_MODES, verify, {
+        refused: "start verification here",
+      }),
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
