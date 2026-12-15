@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- standalone Node command that prints merge progress before dependencies are installed.
 // Brings upstream's changes into this fork. See fork/README.md for the model and
 // .agents/skills/sync-upstream for the procedure an agent follows.
 import * as NodeChildProcess from "node:child_process";

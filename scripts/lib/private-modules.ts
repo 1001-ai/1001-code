@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Vite loads this before any Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Vite loads this before any Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { searchForWorkspaceRoot, type Plugin } from "vite-plus";

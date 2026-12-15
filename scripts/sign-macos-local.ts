@@ -1,4 +1,4 @@
-// @effect-diagnostics globalConsole:off
+// oxlint-disable effecttsgo/global-console -- the signing command reports progress to the local terminal.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { sign, type SignOptions } from "@electron/osx-sign";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- tests inspect symlinks, NTFS/hard links, and native SQLite WAL files directly.
+// oxlint-disable effecttsgo/node-builtin-import -- tests inspect symlinks, NTFS/hard links, and native SQLite WAL files directly.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";

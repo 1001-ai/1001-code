@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds throwaway git repositories to drive the sync for real.
+// oxlint-disable effecttsgo/node-builtin-import -- builds throwaway git repositories to drive the sync for real.
 import { describe, expect, it } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

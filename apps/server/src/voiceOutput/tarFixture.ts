@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - builds archive fixtures for tests.
+// oxlint-disable effecttsgo/node-builtin-import -- builds archive fixtures for tests.
 import * as NodeZlib from "node:zlib";
 
 type TarEntry =

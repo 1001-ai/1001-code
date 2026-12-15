@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - build scripts and Vite call these synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- build scripts and Vite call these synchronously.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import type { Plugin } from "vite-plus";

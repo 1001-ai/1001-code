@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - worker parallelism comes from the host's CPU count.
+// oxlint-disable effecttsgo/node-builtin-import -- worker parallelism comes from the host's CPU count.
 import * as NodeOS from "node:os";
 import {
   VOICE_OUTPUT_CATALOG_FILE,
@@ -368,7 +368,7 @@ const make = Effect.gen(function* () {
   // One native request at a time; the worker process holds a single loaded model.
   const permit = yield* Semaphore.make(1);
   let worker: { readonly modelId: string; readonly model: VoiceOutputWorkerModel } | undefined;
-  // @effect-diagnostics-next-line abortControllerInEffect:off - The cached worker must also stop on service shutdown.
+  // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- The cached worker must also stop on service shutdown.
   const lifetime = new AbortController();
   const unloadWorker = Effect.promise(async () => {
     const current = worker;

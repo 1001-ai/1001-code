@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - drives git directly and runs without the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- drives git directly and runs without the Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -19,7 +19,7 @@ export const DEFAULT_MIN_AGE_DAYS = 3;
 const TOOL_PATHS =
   /^(scripts\/sync-upstream\.ts|scripts\/lib\/(upstream-sync|upstream-quarantine|sensitive-changes)\.ts|fork\/)/;
 
-// @effect-diagnostics-next-line extendsNativeError:off - plain synchronous Node with no Effect runtime.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- plain synchronous Node with no Effect runtime.
 export class SyncError extends Error {
   override readonly name = "SyncError";
 }

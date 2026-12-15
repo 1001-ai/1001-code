@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- slot isolation manages per-file symlinks, NTFS links, and unlinked files with lstat.
+// oxlint-disable effecttsgo/node-builtin-import -- slot isolation manages per-file symlinks, NTFS links, and unlinked files with lstat.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";

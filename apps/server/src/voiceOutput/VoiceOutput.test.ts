@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - hashes fixture bytes the way the catalog pins them.
+// oxlint-disable effecttsgo/node-builtin-import -- hashes fixture bytes the way the catalog pins them.
 import * as NodeCrypto from "node:crypto";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";

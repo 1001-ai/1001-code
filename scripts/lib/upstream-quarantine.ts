@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - plain synchronous Node with no Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- plain synchronous Node with no Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 
 /** Upstream's CI verdict on one commit. `since` is when the commit's run on the branch started, in epoch seconds. */
