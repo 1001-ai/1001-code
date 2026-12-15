@@ -487,15 +487,10 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 
 ### Cite shortcut
 
-- **Where:** fork-only `apps/web/src/components/chat/CiteSelectionShortcut.tsx` binds the command and draws its key. Upstream files carry only the hooks:
-  - `packages/contracts/src/keybindings.ts`: `"chat.citeSelection"` in `STATIC_KEYBINDING_COMMANDS`, after `"chat.find"`.
-  - `packages/shared/src/keybindings.ts`: the `mod+l` default after `chat.find`'s, with `when: "!terminalFocus && !previewFocus"`.
-  - `apps/web/src/components/chat/AssistantSelectionToolbar.tsx`: the import, and one `<CiteSelectionShortcut onCite={cite} hideHint={tooLong} />` after the button's label.
-  - `docs/user/composer.md`: one clause in "Quote an assistant response".
-  - `apps/web/src/keybindings.test.ts`: one case in the `resolveShortcutCommand` block.
-- **Why:** citing a selection took a click or a Tab. `mod+l` cites it the way the button does, and the button shows the bound key, so a rebinding in Settings shows there too and an unbound command shows nothing. The component renders inside the button, so it is mounted, and the command registered, only while the button shows; with no selection, `mod+l` keeps its browser meaning. Only one selection exists in a document, so with side chats only the timeline holding it responds. The `when` clause leaves `mod+l` to the preview's `preview.focusUrl` and Ctrl+L to the terminal. Mobile has no Cite button. Backwards compatible: a new command and default only.
-- **On conflict:** take upstream's code and put each hook back. If upstream binds `mod+l` elsewhere or adds its own cite shortcut, prefer theirs and drop ours.
-- **Check:** `git grep -n "chat.citeSelection\|CiteSelectionShortcut" -- packages/contracts/src/keybindings.ts packages/shared/src/keybindings.ts apps/web/src/components/chat/AssistantSelectionToolbar.tsx` shows each hook; `vp test run src/keybindings.test.ts -t "mod\+l"` (from `apps/web`) passes.
+- **Where:** `packages/shared/src/keybindings.ts` binds upstream's `chat.citeSelection` to `mod+l` outside the terminal and preview. `apps/web/src/components/chat/AssistantSelectionToolbar.tsx` shows the bound key on the Cite button. `docs/user/composer.md` and `docs/user/keybindings.md` give the default.
+- **Why:** upstream handles the shortcut and settings but leaves it unbound by default. Keep the existing binding and its visible hint without registering a second handler.
+- **On conflict:** use upstream's handler. Keep the default and hint only while upstream lacks them. If upstream assigns the key to another command, drop the default here.
+- **Check:** `git -c core.hooksPath=/dev/null grep -n "chat.citeSelection" -- packages/shared/src/keybindings.ts apps/web/src/components/chat/AssistantSelectionToolbar.tsx` shows the binding, shortcut label and handler. The keybindings test checks terminal and preview focus.
 
 ### Reply annotations
 
