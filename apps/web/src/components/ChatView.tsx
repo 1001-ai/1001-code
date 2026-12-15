@@ -4059,7 +4059,13 @@ export default function ChatView(props: ChatViewProps) {
                 className={cn(
                   "pointer-events-none top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
                   paneStrip !== null ? "absolute" : "fixed",
-                  poppedOut ? "w-28" : isInboxClientThread(activeThread) ? "w-54.5" : "w-46.5",
+                  poppedOut
+                    ? isInboxClientThread(activeThread)
+                      ? "w-36"
+                      : "w-28"
+                    : isInboxClientThread(activeThread)
+                      ? "w-54.5"
+                      : "w-46.5",
                 )}
               />
             ) : null}
