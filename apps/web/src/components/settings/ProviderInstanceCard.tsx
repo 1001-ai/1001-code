@@ -71,6 +71,7 @@ import { UsageAccessReads } from "../usage/UsageAccessReads";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { CodexFallbackSetting } from "./CodexFallbackSetting";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
   type CustomModelSave,
@@ -1463,6 +1464,16 @@ export function ProviderInstanceCard({
             </div>
           }
         />
+        {instance.driver === "codex" && environmentId ? (
+          <CodexFallbackSetting
+            environmentId={environmentId}
+            instanceId={instanceId}
+            instance={instance}
+            provider={liveProvider}
+            readOnly={readOnly || instanceLocks?.configKeys.has("fallbackInstanceId") === true}
+            onChange={updateConfig}
+          />
+        ) : null}
         {readsUsage ? (
           <SettingsRow
             title={gt`Usage access`}

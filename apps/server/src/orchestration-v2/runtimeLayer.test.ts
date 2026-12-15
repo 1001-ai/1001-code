@@ -8,6 +8,7 @@ import { WorkflowForge, unavailable as unavailableForge } from "../workflows/Wor
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
+import { codexFailoverCommand } from "./CodexFailoverWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -12448,6 +12449,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   );
 
   it.effect.each([
+    "api-failover",
     "resume",
     "resume-started",
     "resume-untagged",
@@ -12563,12 +12565,68 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
                 message: "Plan limit reached.",
                 code: "usageLimitExceeded",
                 retryable: null,
-                resetAt,
+                resetAt: scenario === "api-failover" ? null : resetAt,
               },
             },
           },
         ],
       });
+      if (scenario === "api-failover") {
+        const service = yield* ServerSettings.ServerSettingsService;
+        const source = {
+          instanceId: modelSelection.instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          checkedAt: DateTime.formatIso(now),
+          auth: { type: "chatgpt", status: "authenticated" },
+          models: [],
+          skills: [],
+          slashCommands: [],
+        } as const;
+        const target = {
+          ...source,
+          instanceId: alternateInstanceId,
+          auth: { ...source.auth, type: "apiKey" },
+        };
+        const providers = [source, target];
+        const settings = yield* service.updateSettings(
+          {
+            providerInstances: {
+              [source.instanceId]: { driver, config: { fallbackInstanceId: target.instanceId } },
+              [target.instanceId]: { driver, enabled: true },
+            },
+          },
+          providers,
+        );
+        const shell = (yield* orchestrator.getThreadShell(threadId))!;
+        const failed = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        assert.isNull(shell.usageLimitResetAt);
+        assert.isNull(
+          codexFailoverCommand(shell, failed, settings, source, { ...target, auth: source.auth }),
+        );
+        const command = codexFailoverCommand(shell, failed, settings, source, target)!;
+        yield* orchestrator.dispatch(command);
+        yield* orchestrator.dispatch(command);
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 2);
+        assert.equal(after.thread.providerInstanceId, target.instanceId);
+        assert.equal(after.runs[1]?.manualContinuationOfRunId, run.id);
+        assert.equal(after.runs[1]?.status, "starting");
+        assert.include(after.messages.at(-1)?.notification?.summary, "pay-as-you-go");
+        assert.isNull(
+          codexFailoverCommand(
+            shell,
+            { ...failed, userMessageId: command.messageId },
+            settings,
+            source,
+            target,
+          ),
+        );
+        return;
+      }
       if (scenario === "queued-resume") {
         const queuedRun = projection.runs[1]!;
         yield* events.write({

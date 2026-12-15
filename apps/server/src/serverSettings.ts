@@ -19,12 +19,14 @@ import {
   ServerSettings,
   ServerSettingsError,
   type ServerSettingsPatch,
+  type ServerProvider,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
   type SecretReference,
   withIdleCompaction,
 } from "@t3tools/contracts";
+import { validateCodexFallbacks } from "./provider/codexFallback.ts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -388,11 +390,13 @@ export class ServerSettingsService extends Context.Service<
 
     readonly updateSettings: (
       patch: ServerSettingsPatch,
+      providers?: ReadonlyArray<ServerProvider>,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly updateProviderInstance: (
       mutation: ProviderInstanceWrite,
       patch?: ServerSettingsPatch,
+      providers?: ReadonlyArray<ServerProvider>,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
@@ -455,16 +459,20 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
     start: Effect.void,
     ready: Effect.void,
     getSettings,
-    updateSettings: (patch) =>
+    updateSettings: (patch, providers) =>
       updateTestSettings((currentSettings) =>
-        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)),
+        Effect.succeed(applyServerSettingsPatch(currentSettings, patch)).pipe(
+          Effect.tap((next) => validateCodexFallbacks(currentSettings, next, providers)),
+        ),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, providers) =>
       updateTestSettings((currentSettings) =>
         Effect.gen(function* () {
           yield* ensureProviderInstanceMutationAllowed(currentSettings, mutation, "test settings");
           const patched = applyServerSettingsPatch(currentSettings, patch);
-          return applyProviderInstanceMutation(patched, mutation);
+          const next = applyProviderInstanceMutation(patched, mutation);
+          yield* validateCodexFallbacks(currentSettings, next, providers);
+          return next;
         }),
       ),
     updateProjectMcpServer: (projectId, name, server) =>
@@ -1764,19 +1772,22 @@ const make = Effect.gen(function* () {
     start,
     ready: Deferred.await(startedDeferred),
     getSettings: getMaterializedSettings,
-    updateSettings: (patch) =>
+    updateSettings: (patch, providers) =>
       updateAndPersistSettings(patch, (current) =>
         ensureSecretProviderWritesAllowed(patch, settingsPath).pipe(
           Effect.as(applyServerSettingsPatch(current, patch)),
+          Effect.tap((next) => validateCodexFallbacks(current, next, providers)),
         ),
       ),
-    updateProviderInstance: (mutation, patch = {}) =>
+    updateProviderInstance: (mutation, patch = {}, providers) =>
       updateAndPersistSettings(patch, (current) =>
         Effect.gen(function* () {
           yield* ensureSecretProviderWritesAllowed(patch, settingsPath);
           yield* ensureProviderInstanceMutationAllowed(current, mutation, settingsPath);
           const patched = applyServerSettingsPatch(current, patch);
-          return applyProviderInstanceMutation(patched, mutation);
+          const next = applyProviderInstanceMutation(patched, mutation);
+          yield* validateCodexFallbacks(current, next, providers);
+          return next;
         }),
       ),
     updateProjectMcpServer: (projectId, name, server) =>

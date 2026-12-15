@@ -34,6 +34,8 @@ const legacyFailures = {
   },
 } as const;
 const failures = {
+  workspace_out_of_credits: { message: "Your workspace is out of credits." },
+  insufficient_quota: { message: "Your Codex quota is exhausted." },
   invalid_encrypted_content: {
     message:
       "Codex could not verify this session's encrypted conversation history. Send another message to continue in a fresh session with the visible conversation history.",
@@ -54,6 +56,8 @@ const failures = {
   },
 };
 const usageLimitCodes = new Set<string>([
+  "workspace_out_of_credits",
+  "insufficient_quota",
   "subscription_sharing_usage_limit_exceeded",
   "subscription_sharing_workplace_individual_usage_limit_exceeded",
 ]);
@@ -76,7 +80,19 @@ function isManagedCode(value: unknown): value is keyof typeof failures {
 function sharingCode(value: unknown) {
   const error = unwrapError(value);
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : error;
-  return isManagedCode(code) ? code : undefined;
+  if (isManagedCode(code)) return code;
+  if (code === "quota_exhausted" || code === "quota_exceeded") return "insufficient_quota";
+  const message =
+    typeof error === "object" && error !== null && "message" in error ? error.message : error;
+  if (typeof message !== "string") return undefined;
+  if (/\bworkspace is out of credits\b/i.test(message)) return "workspace_out_of_credits";
+  if (
+    /\b(?:quota[_ -](?:(?:is|has been) )?(?:exhausted|exceeded)|exceeded your current quota|insufficient_quota)\b/i.test(
+      message,
+    )
+  )
+    return "insufficient_quota";
+  return undefined;
 }
 
 export function classifyCodexManagedError(value: unknown) {

@@ -108,6 +108,13 @@ function codexRouteBaseUrl(config: unknown): string | null | undefined {
   return provider ? (provider.base_url ?? null) : undefined;
 }
 
+export function codexUsesOpenAiApi(config: unknown): boolean {
+  const route = decodeCodexRoutingConfig(config);
+  if (Option.isNone(route) || (route.value.model_provider ?? "openai") !== "openai") return false;
+  const baseUrl = route.value.openai_base_url;
+  return !baseUrl || URL.parse(baseUrl)?.origin === "https://api.openai.com";
+}
+
 function routesToNativeOpenai(config: unknown): boolean {
   const baseUrl = codexRouteBaseUrl(config);
   if (baseUrl === undefined) return false;

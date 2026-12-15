@@ -77,7 +77,20 @@ const withoutPresentation = ({
   accentColor: _accentColor,
   usageAccess: _usageAccess,
   ...runtime
-}: ProviderInstanceConfig) => runtime;
+}: ProviderInstanceConfig) => {
+  // Changing recovery policy must not tear down a running Codex session.
+  if (
+    runtime.driver === "codex" &&
+    runtime.config &&
+    typeof runtime.config === "object" &&
+    "fallbackInstanceId" in runtime.config
+  ) {
+    const { fallbackInstanceId: _fallback, ...config } = runtime.config;
+    const { config: _config, ...rest } = runtime;
+    return Object.keys(config).length === 0 ? rest : { ...rest, config };
+  }
+  return runtime;
+};
 
 // Labels and the usage access grant must not stop the instance's sessions; drivers read the grant live.
 const runtimeEqual = (a: ProviderInstanceConfig, b: ProviderInstanceConfig): boolean =>
