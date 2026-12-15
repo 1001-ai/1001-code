@@ -1,11 +1,14 @@
 import type { LegendListRef } from "@legendapp/list/react";
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
-import { useRouter, type ParsedLocation } from "@tanstack/react-router";
+import { useRouter } from "@tanstack/react-router";
+import type { AssistantCitation } from "@t3tools/contracts";
 import { Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { assistantCitationFromLocation } from "../../lib/assistantCitationNavigation";
+import { useOwnerWindow } from "../../lib/ownerWindow";
+import { useThreadPopoutStore } from "../../threadPopoutStore";
 import { Button } from "../ui/button";
 import {
   citationJumpKey,
@@ -122,13 +125,9 @@ export function useJumpBack({
     [threadKey],
   );
 
-  const recordJump = useStableCallback((location: ParsedLocation) => {
-    const key = citationJumpKey(
-      assistantCitationFromLocation(location.href),
-      location.state.assistantCitationActivation ?? location.state.__TSR_key ?? location.href,
-      thread,
-      lastJumpKeyRef.current,
-    );
+  const view = useOwnerWindow();
+  const recordJump = useStableCallback((citation: AssistantCitation | null, activation: string) => {
+    const key = citationJumpKey(citation, activation, thread, lastJumpKeyRef.current);
     if (key === null) return;
     lastJumpKeyRef.current = key;
     cancelRestore();
@@ -138,10 +137,23 @@ export function useJumpBack({
   });
   const router = useRouter();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reads the timeline's place when a link is about to jump it, before the new location renders
-  useEffect(
-    () => router.subscribe("onBeforeNavigate", ({ toLocation }) => recordJump(toLocation)),
-    [router, recordJump],
-  );
+  useEffect(() => {
+    if (view !== window) {
+      return useThreadPopoutStore.subscribe((state, previous) => {
+        const next = state.citations[threadKey];
+        if (next && next !== previous.citations[threadKey])
+          recordJump(next.citation, next.activation);
+      });
+    }
+    return router.subscribe("onBeforeNavigate", ({ toLocation }) =>
+      recordJump(
+        assistantCitationFromLocation(toLocation.href),
+        toLocation.state.assistantCitationActivation ??
+          toLocation.state.__TSR_key ??
+          toLocation.href,
+      ),
+    );
+  }, [router, recordJump, view, threadKey]);
 
   const sample = useStableCallback(() => {
     const current = store.get();
@@ -171,7 +183,7 @@ export function useJumpBack({
     let frame: number | null = null;
     const onScroll = () => {
       if (frame !== null || store.get() === null) return;
-      frame = requestAnimationFrame(() => {
+      frame = view.requestAnimationFrame(() => {
         frame = null;
         sample();
       });
@@ -181,7 +193,7 @@ export function useJumpBack({
       detachFollow();
       unsubscribe();
       viewport.scrollNode.removeEventListener("scroll", onScroll);
-      if (frame !== null) cancelAnimationFrame(frame);
+      if (frame !== null) view.cancelAnimationFrame(frame);
       if (viewportRef.current === viewport) {
         cancelRestore();
         viewportRef.current = null;

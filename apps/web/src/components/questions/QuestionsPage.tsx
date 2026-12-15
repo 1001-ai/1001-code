@@ -13,10 +13,7 @@ import { useRef, useState } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { isElectron } from "~/env";
-import {
-  assistantCitationNavigation,
-  assistantCitationRoute,
-} from "~/lib/assistantCitationNavigation";
+import { openAssistantCitation, assistantCitationRoute } from "~/lib/assistantCitationNavigation";
 import { newMessageId } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
@@ -355,7 +352,7 @@ function OpenThreadLink({
           return;
         }
         event.preventDefault();
-        void navigate(assistantCitationNavigation(citation, entry.shell));
+        openAssistantCitation(navigate, citation, entry.shell);
       }}
     >
       Open thread

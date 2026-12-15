@@ -19,6 +19,7 @@ import { captureAssistantMessageOpening } from "~/lib/assistantTextSelection";
 import { responseContextRecord } from "~/lib/composerContextRecords";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
+import { isElementOfAnyWindow, useOwnerWindow } from "~/lib/ownerWindow";
 import { cn } from "~/lib/utils";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -117,7 +118,7 @@ function deriveStructure(identity: string, rows: ReadonlyArray<MessagesTimelineR
   return { identity, rows, map: deriveExchangeMap(rows), quotes, matchTexts };
 }
 
-function hasTextSelection() {
+function hasTextSelection(document: Document) {
   return document.getSelection()?.isCollapsed === false;
 }
 
@@ -125,7 +126,8 @@ function hasTextSelection() {
 function isPlainBubbleClick(event: MouseEvent<HTMLElement>) {
   if (event.defaultPrevented || event.button !== 0) return false;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
-  if (!(event.target instanceof Element) || hasTextSelection()) return false;
+  if (!isElementOfAnyWindow(event.target) || hasTextSelection(event.currentTarget.ownerDocument))
+    return false;
   const control = event.target.closest(BUBBLE_INTERACTIVE_SELECTOR);
   if (control !== null && event.currentTarget.contains(control)) return false;
   // The bubble can hold controls drawn outside its edges, such as floating message actions.
@@ -152,6 +154,7 @@ function listScrollNode(viewport: HTMLElement): HTMLElement | null {
 }
 
 function replyRecord(
+  document: Document,
   threadRef: ScopedThreadRef,
   row: MessagesTimelineRow | undefined,
 ): ResponseContextRecord | null {
@@ -217,6 +220,7 @@ export function useExchangeThread(input: {
   /** What owns the composer instead of a new message; a change retries a refused reply. */
   readonly awaitingUser: string | null;
 }): ExchangeThreadState {
+  const owner = useOwnerWindow();
   const { rows, identity, threadRef } = input;
   const [structure, setStructure] = useState(() => deriveStructure(identity, rows));
   let current = structure;
@@ -264,6 +268,7 @@ export function useExchangeThread(input: {
     // Asking while a question owns the composer would only warn that it is not ready.
     if (!reply || !reply.ready || composerOwned || replyRowId === null) return;
     const record = replyRecord(
+      owner.document,
       reply.target,
       rows.find((row) => row.id === replyRowId),
     );
@@ -309,13 +314,13 @@ export function useExchangeThread(input: {
         ready: false,
       };
       replyRef.current = reply;
-      window.setTimeout(
+      owner.setTimeout(
         () => {
           if (replyRef.current !== reply) return;
           reply.ready = true;
           attachLatestReply();
         },
-        prefersReducedMotion() ? 0 : MOTION_MS,
+        prefersReducedMotion(owner) ? 0 : MOTION_MS,
       );
     }
     setClosing(false);
@@ -333,18 +338,18 @@ export function useExchangeThread(input: {
   const openFromBubble = useStableCallback((event: MouseEvent<HTMLElement>, rowId: string) => {
     cancelBubbleOpen();
     if (event.detail > 1 || !isPlainBubbleClick(event)) return;
-    const timer = window.setTimeout(() => {
+    const timer = owner.setTimeout(() => {
       cancel();
-      if (!hasTextSelection()) open({ rowId, control: "bubble" });
+      if (!hasTextSelection(owner.document)) open({ rowId, control: "bubble" });
     }, BUBBLE_CLICK_DELAY_MS);
     const cancel = () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointerdown", cancel, true);
-      window.removeEventListener("keydown", cancel, true);
+      owner.clearTimeout(timer);
+      owner.removeEventListener("pointerdown", cancel, true);
+      owner.removeEventListener("keydown", cancel, true);
       if (pendingBubbleRef.current === cancel) pendingBubbleRef.current = null;
     };
-    window.addEventListener("pointerdown", cancel, true);
-    window.addEventListener("keydown", cancel, true);
+    owner.addEventListener("pointerdown", cancel, true);
+    owner.addEventListener("keydown", cancel, true);
     pendingBubbleRef.current = cancel;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a bubble open still waiting when the timeline unmounts must not fire
@@ -555,7 +560,8 @@ function focusThreadTrigger(viewport: HTMLElement, overlay: HTMLElement, trigger
           return canRestoreFocusTo({
             connected: element.isConnected,
             shut: element.closest('[inert], [aria-hidden="true"]') !== null,
-            visibility: getComputedStyle(element).visibility,
+            visibility:
+              element.ownerDocument.defaultView?.getComputedStyle(element).visibility ?? "hidden",
             width: rect.width,
             height: rect.height,
           });
@@ -570,13 +576,13 @@ function focusThreadTrigger(viewport: HTMLElement, overlay: HTMLElement, trigger
     }
     return row.focus({ preventScroll: true });
   }
-  document
+  viewport.ownerDocument
     .querySelector<HTMLElement>('[data-testid="composer-editor"]')
     ?.focus({ preventScroll: true });
 }
 
-function prefersReducedMotion() {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function prefersReducedMotion(owner: Window) {
+  return owner.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /**
@@ -598,29 +604,30 @@ export function ExchangeThreadView({
   readonly topFadeEnabled: boolean;
   readonly renderRow: (row: MessagesTimelineRow) => ReactNode;
 }) {
+  const owner = useOwnerWindow();
   const overlayRef = useRef<HTMLDivElement>(null);
   const glassRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const layersRef = useRef<{ element: HTMLElement; hidden: Animation | null }[]>([]);
+  const layersRef = useRef<{ element: Element; hidden: Animation | null }[]>([]);
   const shownRowIdsRef = useRef<ReadonlySet<string>>(new Set());
   const { closing, close, finishClose } = view;
 
   const playEnter = useEffectEvent((overlay: HTMLElement): Animation[] => {
     if (!viewport) return [];
-    const duration = prefersReducedMotion() ? 0 : MOTION_MS;
+    const duration = prefersReducedMotion(owner) ? 0 : MOTION_MS;
     const timing = { duration, easing: MOTION_EASING };
     // Making the list inert would drop focus from the control that opened the view; move it first.
-    const active = document.activeElement;
-    if (active === document.body || (active !== null && viewport.contains(active))) {
+    const active = owner.document.activeElement;
+    if (active === owner.document.body || (active !== null && viewport.contains(active))) {
       overlay.focus({ preventScroll: true });
     }
     // The list stays visible under the view's glass, so the thread reads as a layer above the chat.
     const glass = glassRef.current;
     layersRef.current = [...viewport.children].flatMap((child) => {
-      if (child === overlay || child === glass || !(child instanceof HTMLElement)) return [];
+      if (child === overlay || child === glass) return [];
       child.setAttribute("inert", "");
       // Layers stacked above the glass, such as the timeline minimap, would stay sharp on top of it.
-      const above = Number.parseInt(getComputedStyle(child).zIndex, 10) > VIEW_Z_INDEX;
+      const above = Number.parseInt(owner.getComputedStyle(child).zIndex, 10) > VIEW_Z_INDEX;
       const hidden = above
         ? child.animate([{}, { opacity: 0 }], { ...timing, fill: "forwards" })
         : null;
@@ -680,7 +687,7 @@ export function ExchangeThreadView({
     for (const element of overlay.querySelectorAll<HTMLElement>("[data-exchange-thread-row]")) {
       if (known.has(element.dataset.exchangeThreadRow!)) continue;
       joined = true;
-      if (!prefersReducedMotion()) {
+      if (!prefersReducedMotion(owner)) {
         element.animate(
           [
             { opacity: 0, transform: "translateY(8px)" },
@@ -692,7 +699,7 @@ export function ExchangeThreadView({
     }
     shownRowIdsRef.current = new Set(rowIdsKey.split("\n"));
     if (joined) overlay.scrollTo({ top: overlay.scrollHeight });
-  }, [rowIdsKey, closing]);
+  }, [rowIdsKey, closing, owner]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps a streaming reply's end in view while the reader stays at the end of the thread
   useEffect(() => {
@@ -714,7 +721,7 @@ export function ExchangeThreadView({
     if (list && view.listScrollTop !== null) list.scrollTop = view.listScrollTop;
   });
   const playExit = useEffectEvent((overlay: HTMLElement, isCancelled: () => boolean) => {
-    const duration = prefersReducedMotion() ? 0 : MOTION_MS;
+    const duration = prefersReducedMotion(owner) ? 0 : MOTION_MS;
     const timing = { duration, easing: MOTION_EASING, fill: "forwards" as const };
     for (const { element, hidden } of layersRef.current) {
       element.removeAttribute("inert");
@@ -749,7 +756,8 @@ export function ExchangeThreadView({
     void Promise.allSettled([clearing?.finished]).then(() => {
       if (isCancelled()) return;
       const focusInView =
-        document.activeElement === document.body || overlay.contains(document.activeElement);
+        owner.document.activeElement === owner.document.body ||
+        overlay.contains(owner.document.activeElement);
       if (focusInView && viewport) focusThreadTrigger(viewport, overlay, view.trigger);
       finishClose();
     });
@@ -763,7 +771,7 @@ export function ExchangeThreadView({
     // then renders the rows at the restored position a frame after that.
     let frame = 0;
     const afterFrames = (count: number, run: () => void) => {
-      frame = requestAnimationFrame(() => {
+      frame = owner.requestAnimationFrame(() => {
         if (cancelled) return;
         if (count > 1) afterFrames(count - 1, run);
         else run();
@@ -775,9 +783,9 @@ export function ExchangeThreadView({
     });
     return () => {
       cancelled = true;
-      cancelAnimationFrame(frame);
+      owner.cancelAnimationFrame(frame);
     };
-  }, [closing]);
+  }, [closing, owner]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Escape closes the thread view from anywhere in the chat, unless something else handled it
   useEffect(() => {
@@ -786,14 +794,14 @@ export function ExchangeThreadView({
       event.preventDefault();
       close();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [close]);
+    owner.addEventListener("keydown", onKeyDown);
+    return () => owner.removeEventListener("keydown", onKeyDown);
+  }, [close, owner]);
 
   const onBackdropClick = (event: MouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
     if (target.closest("[data-timeline-row-id]")) return;
-    if (document.getSelection()?.isCollapsed === false) return;
+    if (owner.document.getSelection()?.isCollapsed === false) return;
     close();
   };
 

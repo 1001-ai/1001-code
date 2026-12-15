@@ -3,7 +3,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { MessageSquareTextIcon, XIcon } from "lucide-react";
 import type { DraftId } from "~/composerDraftStore";
-import { assistantCitationNavigation } from "~/lib/assistantCitationNavigation";
+import { openAssistantCitation } from "~/lib/assistantCitationNavigation";
 import { useQuietThreadShell } from "~/state/entities";
 import { textDirection } from "~/textDirection";
 import { Button } from "../ui/button";
@@ -62,7 +62,7 @@ function AnnotationRow({
       <button
         type="button"
         className="flex min-w-0 flex-1 items-start gap-2 rounded-md p-1 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-        onClick={() => void navigate(assistantCitationNavigation(citation, sourceThread))}
+        onClick={() => openAssistantCitation(navigate, citation, sourceThread)}
       >
         <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-info font-semibold text-white text-xs">
           {number}

@@ -5,10 +5,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { createContext, use, type ReactNode } from "react";
 
-import {
-  assistantCitationNavigation,
-  assistantCitationRoute,
-} from "~/lib/assistantCitationNavigation";
+import { openAssistantCitation, assistantCitationRoute } from "~/lib/assistantCitationNavigation";
 import { useQuietThreadShell } from "~/state/entities";
 import { environmentThreadDetails } from "../../state/threads";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
@@ -137,7 +134,7 @@ function QuestionCardLink({
           return;
         }
         event.preventDefault();
-        void navigate(assistantCitationNavigation(citation, sourceThread));
+        openAssistantCitation(navigate, citation, sourceThread);
       }}
     >
       {id}

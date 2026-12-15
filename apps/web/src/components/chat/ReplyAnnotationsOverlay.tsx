@@ -1,6 +1,7 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { ReplyAnnotationCommentBox } from "./ReplyAnnotationCommentBox";
@@ -16,15 +17,24 @@ const HIGHLIGHT = "reply-annotation";
 const HIGHLIGHT_STYLE = `::highlight(${HIGHLIGHT}){background-color:color-mix(in oklab,var(--info) 30%,transparent)}`;
 const MARKER_SIZE = 24;
 
-// Side chats and the thread view each mount a timeline; they share one highlight.
-const rangesByOverlay = new Map<symbol, ReadonlyArray<Range>>();
-function publishRanges(owner: symbol, ranges: ReadonlyArray<Range> | null) {
-  if (ranges) rangesByOverlay.set(owner, ranges);
-  else rangesByOverlay.delete(owner);
-  if (typeof CSS === "undefined" || !CSS.highlights || typeof Highlight === "undefined") return;
-  const all = [...rangesByOverlay.values()].flat();
-  if (all.length > 0) CSS.highlights.set(HIGHLIGHT, new Highlight(...all));
-  else CSS.highlights.delete(HIGHLIGHT);
+// Side chats share their window's highlight registry. Other windows have their own.
+const rangesByWindow = new WeakMap<Window, Map<symbol, ReadonlyArray<Range>>>();
+function publishRanges(
+  view: Window & typeof globalThis,
+  owner: symbol,
+  ranges: ReadonlyArray<Range> | null,
+) {
+  if (!view.CSS?.highlights || !view.Highlight) return;
+  let overlays = rangesByWindow.get(view);
+  if (!overlays) {
+    overlays = new Map();
+    rangesByWindow.set(view, overlays);
+  }
+  if (ranges) overlays.set(owner, ranges);
+  else overlays.delete(owner);
+  const all = [...overlays.values()].flat();
+  if (all.length > 0) view.CSS.highlights.set(HIGHLIGHT, new view.Highlight(...all));
+  else view.CSS.highlights.delete(HIGHLIGHT);
 }
 
 // The thread view draws its own copy of an exchange over the list and marks the rest of the
@@ -77,6 +87,8 @@ export function ReplyAnnotationsOverlay({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures quote ranges in the virtualized timeline DOM, which React does not own, as it scrolls and re-renders
   useEffect(() => {
     if (!viewport || rangeKey.length === 0) return;
+    const view = viewport.ownerDocument.defaultView;
+    if (!view) return;
     const owner = Symbol("reply-annotations");
     let resolved: Array<{ id: string; range: Range; source: HTMLElement; copy: QuoteCopy }> = [];
     let stale = true;
@@ -101,6 +113,7 @@ export function ReplyAnnotationsOverlay({
         return [{ id, range, source, copy }];
       });
       publishRanges(
+        view,
         owner,
         resolved.map((entry) => entry.range),
       );
@@ -134,19 +147,19 @@ export function ReplyAnnotationsOverlay({
     };
     const schedule = (reresolve: boolean) => {
       if (reresolve) stale = true;
-      if (frame === 0) frame = requestAnimationFrame(place);
+      if (frame === 0) frame = view.requestAnimationFrame(place);
     };
     const reposition = () => schedule(false);
     // The markers render inside the viewport; their own updates must not trigger a re-measure.
-    const mutations = new MutationObserver((records) => {
+    const mutations = new view.MutationObserver((records) => {
       if (records.some((record) => !markersRef.current?.contains(record.target))) schedule(true);
     });
     mutations.observe(viewport, { childList: true, subtree: true, characterData: true });
     viewport.addEventListener("scroll", reposition, { capture: true, passive: true });
-    window.addEventListener("resize", reposition);
+    view.addEventListener("resize", reposition);
     // A click on highlighted text opens its comment, unless it ended a text selection.
     const openFromHighlight = (event: MouseEvent) => {
-      if (window.getSelection()?.isCollapsed === false) return;
+      if (view.getSelection()?.isCollapsed === false) return;
       const hit = resolved.find(
         ({ range, copy }) =>
           copy !== "covered" &&
@@ -163,12 +176,12 @@ export function ReplyAnnotationsOverlay({
     viewport.addEventListener("click", openFromHighlight);
     schedule(true);
     return () => {
-      cancelAnimationFrame(frame);
+      view.cancelAnimationFrame(frame);
       mutations.disconnect();
       viewport.removeEventListener("scroll", reposition, { capture: true });
-      window.removeEventListener("resize", reposition);
+      view.removeEventListener("resize", reposition);
       viewport.removeEventListener("click", openFromHighlight);
-      publishRanges(owner, null);
+      publishRanges(view, owner, null);
     };
   }, [rangeKey, readAnnotations, viewport]);
 
@@ -217,7 +230,7 @@ export function ReplyAnnotationsOverlay({
           if (open) return;
           // A marker click is handled by the marker, which saves before it switches.
           const target = details.event.target;
-          if (target instanceof Node && markersRef.current?.contains(target)) return;
+          if (isElementOfAnyWindow(target) && markersRef.current?.contains(target)) return;
           closeEditing(details.reason !== "escape-key");
         }}
       >

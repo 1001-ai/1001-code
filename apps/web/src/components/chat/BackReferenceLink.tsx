@@ -16,16 +16,14 @@ import {
   type RefObject,
 } from "react";
 
-import {
-  assistantCitationNavigation,
-  assistantCitationRoute,
-} from "~/lib/assistantCitationNavigation";
+import { openAssistantCitation, assistantCitationRoute } from "~/lib/assistantCitationNavigation";
 import { resolveAssistantCitationRange } from "~/lib/assistantTextSelection";
 import {
   BACK_REFERENCE_NOT_FOUND,
   backReferenceCitation,
   isBackReferenceCitation,
 } from "~/lib/backReferenceCitation";
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { useQuietThreadShell } from "~/state/entities";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import type { MarkdownExtensions } from "../../markdown/wordsHast";
@@ -220,6 +218,7 @@ function BackReferenceLink({
 }) {
   const navigate = useNavigate();
   const router = useRouter();
+  const view = useOwnerWindow();
   const registry = use(RegistryContext);
   const sourceThread = useQuietThreadShell(threadRef);
   const route =
@@ -235,7 +234,8 @@ function BackReferenceLink({
   const open = async () => {
     // The row may unmount while the user stays, so leaving the page is what ends a search.
     const pathname = router.state.location.pathname;
-    const stayed = () => router.state.location.pathname === pathname;
+    const stayed = () =>
+      view === window ? router.state.location.pathname === pathname : !view.closed;
     const sourcesAtom = backReferenceSourcesAtomFamily(scopedThreadKey(threadRef));
     const result = await searchBackReferenceHistory({
       find: () => findBackReferenceTarget(registry.get(sourcesAtom), itemId, excerpt),
@@ -258,11 +258,10 @@ function BackReferenceLink({
       toastManager.add({ type: "warning", ...BACK_REFERENCE_NOT_FOUND });
       return;
     }
-    void navigate(
-      assistantCitationNavigation(
-        backReferenceCitation(threadRef, result.target.messageId, excerpt),
-        sourceThread,
-      ),
+    openAssistantCitation(
+      navigate,
+      backReferenceCitation(threadRef, result.target.messageId, excerpt),
+      sourceThread,
     );
   };
   return (
