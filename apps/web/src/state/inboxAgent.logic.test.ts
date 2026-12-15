@@ -140,6 +140,7 @@ describe("inboxAgent.logic", () => {
     expect(inboxAgentAllowedProviders({ source: shell("a") })).toEqual([
       "claudeAgent",
       "antigravity",
+      "codex",
     ]);
     expect(inboxAgentAllowedProviders({ source: shell("a", { createdBy: "user" }) })).toBeNull();
     expect(inboxAgentAllowedProviders({})).toBeNull();

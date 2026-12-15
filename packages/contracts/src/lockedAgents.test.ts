@@ -14,7 +14,7 @@ import {
   lockedAgentDriverAllowed,
   lockedAgentToolAllowed,
 } from "./lockedAgents.ts";
-import { ANTIGRAVITY_DEFAULT_MODEL } from "./model.ts";
+import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL } from "./model.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
 
 describe("lockedAgents", () => {
@@ -85,12 +85,20 @@ describe("lockedAgents", () => {
     ]);
   });
 
-  it("allows Claude and Antigravity for the Inbox, and Claude only for the voice agent", () => {
-    expect(LOCKED_AGENT_DRIVERS.inbox).toEqual(["claudeAgent", "antigravity"]);
+  it("allows Claude, Antigravity and Codex for the Inbox, and Claude only for the voice agent", () => {
+    expect(LOCKED_AGENT_DRIVERS.inbox).toEqual(["claudeAgent", "antigravity", "codex"]);
     expect(LOCKED_AGENT_DRIVERS.voice).toEqual(["claudeAgent"]);
     expect(lockedAgentDriverAllowed(ProviderDriverKind.make("claudeAgent"), "inbox")).toBe(true);
     expect(lockedAgentDriverAllowed(ProviderDriverKind.make("antigravity"), "inbox")).toBe(true);
-    expect(lockedAgentDriverAllowed(ProviderDriverKind.make("codex"), "inbox")).toBe(false);
+    expect(lockedAgentDriverAllowed(ProviderDriverKind.make("codex"), "inbox")).toBe(true);
+    expect(lockedAgentDriverAllowed(ProviderDriverKind.make("codex"), "voice")).toBe(false);
+    expect(inboxAgentDefaultModel(ProviderDriverKind.make("codex"))).toBe(DEFAULT_MODEL);
+    expect(
+      inboxAgentDefaultModel(ProviderDriverKind.make("codex"), [
+        { slug: "custom" },
+        { slug: "gpt-6.3-astra", isDefault: true },
+      ]),
+    ).toBe("gpt-6.3-astra");
     expect(lockedAgentDriverAllowed(ProviderDriverKind.make("claudeAgent"), "voice")).toBe(true);
     expect(lockedAgentDriverAllowed(ProviderDriverKind.make("antigravity"), "voice")).toBe(false);
     expect(inboxAgentDefaultModel(ProviderDriverKind.make("claudeAgent"))).toBe(
@@ -135,7 +143,7 @@ describe("lockedAgents", () => {
 
   it("formats Inbox reset failure reasons and authorization errors cleanly", () => {
     expect(inboxAgentResetFailureMessage(new InboxAgentError({ reason: "unavailable" }))).toBe(
-      "Claude or Antigravity is not ready or is disabled for this project.",
+      "No supported Inbox provider is ready and enabled for this project.",
     );
     expect(
       inboxAgentResetFailureMessage(new InboxAgentError({ reason: "project-not-found" })),

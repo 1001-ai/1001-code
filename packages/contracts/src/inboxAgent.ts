@@ -2,14 +2,15 @@ import * as Schema from "effect/Schema";
 
 import { IsoDateTime, NonNegativeInt, ProjectId, ThreadId } from "./baseSchemas.ts";
 import type { OrchestrationMessageContext } from "./composerContext.ts";
-import { ANTIGRAVITY_DEFAULT_MODEL } from "./model.ts";
+import { ANTIGRAVITY_DEFAULT_MODEL, DEFAULT_MODEL } from "./model.ts";
 import type { OrchestrationV2ThreadShell } from "./orchestrationV2.ts";
+import type { ServerProviderModel } from "./server.ts";
 import type { ProviderDriverKind } from "./providerInstance.ts";
 
 /**
  * Each project has one Inbox: an ordinary thread named "Inbox" that the server makes and that the
  * user talks to about all of the project's threads. It runs on a supported locked-agent provider
- * (Claude or Antigravity) with only its own tools. The wire carries nothing new for it: the server
+ * (Claude, Antigravity or Codex) with only its own tools. The wire carries nothing new for it: the server
  * knows its thread from its own state file, and a client finds it with `isInboxThreadShell`.
  */
 
@@ -21,7 +22,12 @@ export const INBOX_AGENT_THREAD_TITLE = "Inbox";
 export const INBOX_FORWARD_TOOL_NAME = "inbox_forward";
 
 /** Default model for a new Inbox thread on a supported locked-agent driver. */
-export function inboxAgentDefaultModel(driver: ProviderDriverKind): string {
+export function inboxAgentDefaultModel(
+  driver: ProviderDriverKind,
+  models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "isDefault">> = [],
+): string {
+  if (driver === "codex")
+    return models.find((model) => model.isDefault)?.slug ?? models[0]?.slug ?? DEFAULT_MODEL;
   return driver === "antigravity" ? ANTIGRAVITY_DEFAULT_MODEL : INBOX_AGENT_DEFAULT_MODEL;
 }
 
@@ -138,7 +144,7 @@ export type InboxAgentErrorReason = typeof InboxAgentErrorReason.Type;
 const INBOX_ERROR_MESSAGES: Record<InboxAgentErrorReason, string> = {
   "project-not-found": "This project no longer exists.",
   unsupported: "This project does not have an Inbox.",
-  unavailable: "Claude or Antigravity is not ready or is disabled for this project.",
+  unavailable: "No supported Inbox provider is ready and enabled for this project.",
   failed: "Could not reset the Inbox thread.",
 };
 

@@ -30,6 +30,7 @@ import { GitManager } from "../git/GitManager.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import { INBOX_FORWARD_NOT_TEAMMATE } from "../inboxAgent/inboxAgentForward.ts";
+import { INBOX_SEND_SELF, INBOX_LAUNCH_NEEDS_WORKTREE } from "../inboxAgent/inboxAgentSend.ts";
 import { recordInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
 import { IssueService } from "../issue/IssueService.ts";
 import { McpSignIn } from "../mcpApps/McpSignIn.ts";
@@ -379,11 +380,21 @@ it.effect(
         const expectedVoiceTools = [...LOCKED_AGENT_TOOL_NAMES.voice].toSorted();
 
         // 1. Inbox: ALL 12 real tools are listed and callable across direct, deferred-proxy, and deferred modes.
-        for (const exposure of [undefined, "deferred-proxy", "deferred"] as const) {
-          const inboxSession = yield* open(INBOX, {
-            provider: exposure === undefined ? "claudeAgent" : "antigravity",
-            ...(exposure === undefined ? {} : { exposure }),
-          });
+        for (const options of [
+          { provider: "claudeAgent" },
+          { provider: "antigravity", exposure: "deferred-proxy" },
+          { provider: "codex" },
+          { provider: "codex", exposure: "deferred" },
+          { provider: "antigravity", exposure: "deferred" },
+        ] as const) {
+          const inboxSession = yield* open(INBOX, options);
+          expect(
+            (yield* inboxSession.call("t3_thread_send", { threadId: INBOX, message: "Hello" }))
+              .error?.message,
+          ).toBe(INBOX_SEND_SELF);
+          expect(
+            (yield* inboxSession.call("t3_thread_launch", { message: "Hello" })).error?.message,
+          ).toBe(INBOX_LAUNCH_NEEDS_WORKTREE);
           expect(yield* inboxSession.listed).toEqual(expectedInboxTools);
           expect((yield* inboxSession.call("board_list")).result?.isError).not.toBe(true);
           const propose = yield* inboxSession.call("memory_propose", {

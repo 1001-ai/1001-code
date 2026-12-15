@@ -220,7 +220,7 @@ const make = Effect.gen(function* () {
       title: INBOX_AGENT_THREAD_TITLE,
       modelSelection: {
         instanceId: provider.instanceId,
-        model: inboxAgentDefaultModel(provider.driver),
+        model: inboxAgentDefaultModel(provider.driver, provider.models),
         ...(provider.driver === "claudeAgent"
           ? { options: [{ id: "effort", value: INBOX_AGENT_DEFAULT_EFFORT }] }
           : {}),

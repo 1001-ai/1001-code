@@ -13,7 +13,7 @@ export type InboxAgentStatus = "running" | "waiting" | "idle";
 
 /** Why a project's Inbox cannot open yet: only the server makes one. */
 export const INBOX_UNAVAILABLE_REASON =
-  "The server makes this project's Inbox once Claude or Antigravity is ready on it.";
+  "The server makes this project's Inbox once Claude, Antigravity or Codex is ready on it.";
 
 export const INBOX_COMPOSER_PLACEHOLDER = "Ask about this project's threads";
 

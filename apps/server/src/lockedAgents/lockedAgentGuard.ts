@@ -25,8 +25,7 @@ export interface LockedAgentGuardedCommand {
 /**
  * Why a command may not run on a locked agent's thread, or null. A voice agent stays on its own
  * provider instance; an Inbox may switch between providers whose adapters implement the locked
- * agent tool lock (`LOCKED_AGENT_DRIVERS.inbox`, i.e. Claude and Antigravity), and keeps its
- * title so every client can find it.
+ * agent tool lock (`LOCKED_AGENT_DRIVERS.inbox`). Its title lets every client find it.
  */
 export function lockedAgentRefusal(
   command: LockedAgentGuardedCommand,
@@ -43,7 +42,7 @@ export function lockedAgentRefusal(
       return "This agent runs on its own provider, which cannot change.";
     }
     if (targetDriver == null || !lockedAgentDriverAllowed(targetDriver, kind)) {
-      return "The Inbox can only run on a supported provider (Claude or Antigravity).";
+      return "The Inbox can only run on a supported provider (Claude, Antigravity or Codex).";
     }
   }
   if (
