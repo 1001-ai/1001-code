@@ -18,6 +18,7 @@ import {
   usageLimitDisplayPercent,
 } from "@t3tools/shared/usageLimits";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
+import { useGT, useMessages } from "gt-react";
 import { createLucideIcon, GaugeIcon } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 
@@ -297,6 +298,9 @@ function sameStripProps(previous: ComposerStatusStripProps, next: ComposerStatus
       (a !== null &&
         b !== null &&
         a.usedTokens === b.usedTokens &&
+        a.inputTokens === b.inputTokens &&
+        a.cachedInputTokens === b.cachedInputTokens &&
+        a.outputTokens === b.outputTokens &&
         a.maxTokens === b.maxTokens &&
         a.usedPercentage === b.usedPercentage &&
         a.autoCompactThreshold === b.autoCompactThreshold))
@@ -345,11 +349,12 @@ function StatusMeter({
     <>
       <span className="text-muted-foreground">{label}</span>
       {fill !== null ? (
-        <span className="relative h-[3px] w-8 shrink-0 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20">
+        <span className="relative h-[3px] w-8 shrink-0 rounded-full bg-muted-foreground/30 dark:bg-muted-foreground/20 forced-colors:outline">
           {fill > 0 ? (
             <span
               className={cn(
                 "absolute inset-y-0 left-0 rounded-full",
+                "forced-colors:bg-[Highlight]",
                 tone === "error"
                   ? "bg-error"
                   : tone === "warning"
@@ -460,25 +465,44 @@ function LimitsTooltip({
 }
 
 function ContextTooltip({ usage }: { readonly usage: ContextWindowSnapshot }) {
-  const formattingLocale = useFormattingLocale();
+  const maxTokens = usage.maxTokens != null && usage.maxTokens > 0 ? usage.maxTokens : null;
+  const used =
+    maxTokens !== null && usage.usedPercentage !== null
+      ? Math.round(Math.max(0, Math.min(100, usage.usedPercentage)))
+      : null;
   const threshold = usage.autoCompactThreshold ?? null;
+  const { inputTokens = null, cachedInputTokens = null, outputTokens = null } = usage;
+  const gt = useGT();
+  const m = useMessages();
+  const locale = useFormattingLocale();
+  const usedTokens = formatContextWindowTokens(usage.usedTokens, locale);
   return (
     <>
       <span className="text-foreground">
-        Context:{" "}
-        {usage.usedPercentage != null
-          ? `${Math.round(usage.usedPercentage)}% used`
-          : `${formatContextWindowTokens(usage.usedTokens, formattingLocale)} tokens used`}
+        {used !== null
+          ? gt`Context: ${{ used }}% used`
+          : gt`Context: ${{ usedTokens }} tokens used`}
       </span>
-      {usage.maxTokens != null && usage.maxTokens > 0 ? (
+      {maxTokens !== null ? (
         <span className="text-muted-foreground">
-          {usage.usedTokens.toLocaleString("en-US")} of {usage.maxTokens.toLocaleString("en-US")}{" "}
-          tokens
+          {gt`${{ used: usage.usedTokens.toLocaleString(locale) }} of ${{ max: maxTokens.toLocaleString(locale) }} tokens`}
+        </span>
+      ) : null}
+      {inputTokens !== null ? (
+        <span className="text-muted-foreground">
+          {cachedInputTokens !== null && cachedInputTokens > 0
+            ? gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}, ${{ cached: cachedInputTokens.toLocaleString(locale) }} cached`
+            : gt`Input: ${{ tokens: inputTokens.toLocaleString(locale) }}`}
+        </span>
+      ) : null}
+      {outputTokens !== null ? (
+        <span className="text-muted-foreground">
+          {gt`Output: ${{ tokens: outputTokens.toLocaleString(locale) }}`}
         </span>
       ) : null}
       {threshold !== null && threshold > 0 ? (
         <span className="text-muted-foreground">
-          {formatContextWindowCompactionMessage(threshold)}
+          {formatContextWindowCompactionMessage(threshold, m, locale)}
         </span>
       ) : null}
     </>
