@@ -142,9 +142,11 @@ export function lockClaudeQueryForLockedAgent(
     promptSuggestions: false,
     ...(profile.thinkingOff ? { thinking: { type: "disabled" as const } } : {}),
     ...(lockedSettings === undefined ? {} : { settings: lockedSettings }),
-    ...(thinkingDisplay === undefined
-      ? {}
-      : { extraArgs: { "thinking-display": thinkingDisplay } }),
+    // Chrome is a separate tool source even with strict MCP configuration.
+    extraArgs: {
+      "no-chrome": null,
+      ...(thinkingDisplay === undefined ? {} : { "thinking-display": thinkingDisplay }),
+    },
     mcpServers: t3 === undefined ? {} : { [T3_MCP_SERVER]: t3 },
     systemPrompt: [profile.instructions, ...(memory === undefined ? [] : [memory])].join("\n\n"),
   };

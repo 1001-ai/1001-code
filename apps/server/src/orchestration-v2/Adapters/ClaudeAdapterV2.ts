@@ -261,6 +261,7 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import { claudeMemoryQueryKey } from "../../memory/memoryProviders.ts";
 import { combineClaudeContextBlocks } from "../../mcp/juiceSkillTurnInput.ts";
 import { lockClaudeQueryForLockedAgent } from "../../lockedAgents/lockedAgentClaudeLock.ts";
+import { lockedAgentKindOf } from "../../lockedAgents/lockedAgentKind.ts";
 import {
   mcpToolPresentation,
   normalizeMcpText,
@@ -15415,6 +15416,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           }
 
           // Read before closing the live process so a bad path leaves it running.
+          const browserToolsAvailable =
+            mcpSession?.capabilities?.has("preview") === true &&
+            lockedAgentKindOf(turnInput.appThread) === null;
           const [appendSystemPromptFileText, toolSearchOverride, claudeInChrome] =
             yield* Effect.all(
               [
@@ -15425,10 +15429,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
                   path,
                 }),
                 resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
-                resolveClaudeInChrome(
-                  mcpSession?.capabilities?.has("preview") === true,
-                  turnInput.runtimePolicy.cwd,
-                ),
+                resolveClaudeInChrome(browserToolsAvailable, turnInput.runtimePolicy.cwd),
               ],
               { concurrency: "unbounded" },
             );
@@ -15506,7 +15507,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(mcpOverrides.mcpServers === undefined
               ? {}
               : { mcpServers: mcpOverrides.mcpServers }),
-            browserToolsAvailable: mcpSession?.capabilities?.has("preview") === true,
+            browserToolsAvailable,
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined

@@ -74,7 +74,7 @@ it("gives a voice agent thread its own tools and nothing that runs commands or t
   expect(locked.strictMcpConfig).toBe(true);
   expect(Object.keys(locked.mcpServers ?? {})).toEqual(["t3-code"]);
   expect(locked.settingSources).toEqual(["user"]);
-  expect(locked).not.toHaveProperty("extraArgs");
+  expect(locked.extraArgs).toEqual({ "no-chrome": null });
   expect(locked).not.toHaveProperty("additionalDirectories");
   expect(locked).not.toHaveProperty("hooks");
   // Its own instructions and the person's voice memories; not Claude Code's prompt or the project's memory.
@@ -117,11 +117,12 @@ it("gives an Inbox thread its own tools, its own prompt with the project memory,
   expect(locked).not.toHaveProperty("hooks");
   // The user's launch flags are gone; only how thinking shows is kept.
   expect(unlocked.extraArgs).toHaveProperty("mcp-config");
-  expect(locked.extraArgs).toEqual(
-    unlocked.extraArgs?.["thinking-display"] === undefined
-      ? undefined
-      : { "thinking-display": unlocked.extraArgs["thinking-display"] },
-  );
+  expect(locked.extraArgs).toEqual({
+    "no-chrome": null,
+    ...(unlocked.extraArgs?.["thinking-display"] === undefined
+      ? {}
+      : { "thinking-display": unlocked.extraArgs["thinking-display"] }),
+  });
   expect(locked.thinking).toEqual(unlocked.thinking);
   expect(locked.systemPrompt).toBe(
     `${INBOX_AGENT_INSTRUCTIONS}\n\n<memory>project memory</memory>`,
