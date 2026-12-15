@@ -156,6 +156,7 @@ const make = Effect.gen(function* () {
       effect.pipe(
         Effect.mapError(
           () =>
+            // oxlint-disable-next-line t3code/require-error-cause -- the RPC exposes only a safe detail and no provider failure data
             new ThreadCostEstimateError({ detail: `Thread ${input.threadId} could not be read.` }),
         ),
       ),

@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- verifies the isolated worker process, with a stand-in for the native library.
 import { expect, it, vi } from "vite-plus/test";
 
 import { loadVoiceOutputModel, voiceOutputWorkerEnvironment } from "./worker.ts";

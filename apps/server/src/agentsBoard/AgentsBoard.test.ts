@@ -363,19 +363,17 @@ it.live("leaves out oversized files and links, and says the board is incomplete"
       // A link named like a report must not make the server read a file outside the branch.
       yield* fileSystem.symlink("/etc/hosts", path.join(remote, "link-9.md"));
       yield* commit(BRANCH, {});
-      yield* Effect.gen(function* () {
-        const runner = yield* ProcessRunner.ProcessRunner;
-        const run = (args: ReadonlyArray<string>) =>
-          runner.run({
-            command: "git",
-            args: ["-C", remote, ...args],
-            env: { ...process.env, ...GIT_IDENTITY },
-          });
-        yield* run(["checkout", "--quiet", BRANCH]);
-        yield* run(["mv", "link-9.md", "reports/link-9.md"]);
-        yield* run(["commit", "--quiet", "-m", "link"]);
-        yield* run(["checkout", "--quiet", "main"]);
-      });
+      const runner = yield* ProcessRunner.ProcessRunner;
+      const run = (args: ReadonlyArray<string>) =>
+        runner.run({
+          command: "git",
+          args: ["-C", remote, ...args],
+          env: { ...process.env, ...GIT_IDENTITY },
+        });
+      yield* run(["checkout", "--quiet", BRANCH]);
+      yield* run(["mv", "link-9.md", "reports/link-9.md"]);
+      yield* run(["commit", "--quiet", "-m", "link"]);
+      yield* run(["checkout", "--quiet", "main"]);
 
       const board = yield* service.refresh(PROJECT_ID);
       expect(board).toMatchObject({

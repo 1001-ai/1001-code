@@ -451,6 +451,7 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.timeout(REQUEST_TIMEOUT),
         Effect.mapError(
+          // oxlint-disable-next-line t3code/require-error-cause -- HTTP errors can include the authorization header
           () => new BoardError({ reason: "unreachable", detail: "Could not reach Linear." }),
         ),
       );
@@ -466,6 +467,7 @@ const make = Effect.gen(function* () {
     return yield* Schema.decodeUnknownEffect(schema)(data).pipe(
       Effect.mapError(
         () =>
+          // oxlint-disable-next-line t3code/require-error-cause -- the decoder failure may include private response data
           new BoardError({
             reason: "invalid-response",
             detail: "Linear answered in a shape the board does not understand.",

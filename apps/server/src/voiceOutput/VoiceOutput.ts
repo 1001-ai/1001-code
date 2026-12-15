@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- worker parallelism comes from the host's CPU count.
 import * as NodeOS from "node:os";
 import {
   VOICE_OUTPUT_CATALOG_FILE,

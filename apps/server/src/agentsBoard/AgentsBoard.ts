@@ -595,6 +595,7 @@ const make = Effect.gen(function* () {
             Effect.andThen(
               fileSystem.writeFileString(settingsPath, encodeSettingsFile({ branches: next })),
             ),
+            // oxlint-disable-next-line t3code/require-error-cause -- the RPC returns a reason code and keeps local paths private
             Effect.mapError(() => new AgentsBoardError({ reason: "settings-unsaved" })),
           );
           branches = next;

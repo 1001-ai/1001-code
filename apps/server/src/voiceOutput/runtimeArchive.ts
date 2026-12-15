@@ -1,6 +1,5 @@
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -117,10 +116,8 @@ export const makeRuntimeArchiveExtractor = Effect.gen(function* () {
           ? cause
           : new RuntimeArchiveError({ stage: "contents", cause }),
       ),
-      Effect.onExit((exit) =>
-        Exit.isSuccess(exit)
-          ? Effect.void
-          : fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore),
+      Effect.onError(() =>
+        fs.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore),
       ),
     );
   });
