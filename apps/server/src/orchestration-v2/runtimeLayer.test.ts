@@ -12604,6 +12604,32 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         const shell = (yield* orchestrator.getThreadShell(threadId))!;
         const failed = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
         assert.isNull(shell.usageLimitResetAt);
+        const stalled = {
+          ...shell,
+          lastErrorCode: "responseStreamDisconnected",
+          lastError: "exceeded retry limit, last status: 429 Too Many Requests",
+        };
+        assert.isNull(codexFailoverCommand(stalled, failed, settings, source, target));
+        const exhausted = {
+          ...source,
+          usageLimits: {
+            checkedAt: source.checkedAt,
+            windows: [{ id: "primary", label: "Session", kind: "session", usedPercent: 100 }],
+          },
+        } as const;
+        assert.isNotNull(codexFailoverCommand(stalled, failed, settings, exhausted, target));
+        assert.isNull(
+          codexFailoverCommand(
+            stalled,
+            failed,
+            settings,
+            {
+              ...source,
+              usageLimits: { ...exhausted.usageLimits, unavailable: { reason: "probeFailed" } },
+            },
+            target,
+          ),
+        );
         assert.isNull(
           codexFailoverCommand(shell, failed, settings, source, { ...target, auth: source.auth }),
         );

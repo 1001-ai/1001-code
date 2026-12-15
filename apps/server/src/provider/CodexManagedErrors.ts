@@ -95,6 +95,10 @@ function sharingCode(value: unknown) {
   return undefined;
 }
 
+export function isCodexUsageLimitMessage(message: string) {
+  return /\byou(?:['’]ve| have) hit your usage limit\b/i.test(message);
+}
+
 export function classifyCodexManagedError(value: unknown) {
   const error = unwrapError(value);
   const messages =

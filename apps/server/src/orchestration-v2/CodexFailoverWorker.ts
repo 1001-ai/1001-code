@@ -15,11 +15,35 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import { CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
+import {
+  classifyCodexManagedError,
+  isCodexUsageLimitMessage,
+} from "../provider/CodexManagedErrors.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+
+function confirmedLimit(thread: OrchestrationV2ThreadShell, source: ServerProvider) {
+  if (
+    thread.lastErrorCode === "usageLimitExceeded" ||
+    classifyCodexManagedError(thread.lastErrorCode)?.usageLimit ||
+    isCodexUsageLimitMessage(thread.lastError ?? "")
+  )
+    return true;
+  // A stalled HTTP 429 can be transient. Only a fresh exhausted allowance justifies billing.
+  const limits = source.usageLimits;
+  if (!limits || limits.unavailable || limits.needsUsageAccess) return false;
+  const checkedAt = Date.parse(limits.checkedAt);
+  return (
+    checkedAt >= DateTime.toEpochMillis(thread.latestRunCompletedAt ?? thread.updatedAt) &&
+    limits.windows.some(
+      (window) =>
+        window.usedPercent >= 100 && (!window.resetsAt || Date.parse(window.resetsAt) > checkedAt),
+    )
+  );
+}
 
 export function codexFailoverCommand(
   thread: OrchestrationV2ThreadShell,
@@ -36,6 +60,7 @@ export function codexFailoverCommand(
     thread.status !== "failed" ||
     thread.latestRunId !== run.id ||
     thread.lastErrorClass !== "usage_limit" ||
+    !confirmedLimit(thread, source) ||
     thread.archivedAt !== null ||
     thread.settledOverride === "settled" ||
     thread.pendingRuntimeRequest !== null ||
@@ -88,7 +113,7 @@ export const layer = Layer.effectDiscard(
       const source = yield* registry.getInstance(sourceId);
       const target = yield* registry.getInstance(targetId);
       if (!source?.enabled || !target?.enabled) return;
-      const sourceAccount = yield* source.snapshot.getSnapshot;
+      const sourceAccount = yield* source.snapshot.refresh;
       if (!isCodexAccount(sourceAccount, "chatgpt")) return;
       // A cached API-key login may have changed outside the application.
       const targetAccount = yield* target.snapshot.refresh;

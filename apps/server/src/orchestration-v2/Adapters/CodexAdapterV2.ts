@@ -29,7 +29,10 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
 import { CODEX_FAILOVER_PREFIX } from "../../provider/codexFallback.ts";
-import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
+import {
+  classifyCodexManagedError,
+  isCodexUsageLimitMessage,
+} from "../../provider/CodexManagedErrors.ts";
 import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
@@ -1529,11 +1532,7 @@ function withCodexManagedFailure(
   nativeError: unknown,
 ): OrchestrationV2ProviderFailure {
   const managed = classifyCodexManagedError(nativeError);
-  if (
-    !managed &&
-    failure.code === "other" &&
-    /\byou(?:['’]ve| have) hit your usage limit\b/i.test(failure.message)
-  ) {
+  if (!managed && failure.code === "other" && isCodexUsageLimitMessage(failure.message)) {
     return { ...failure, class: "usage_limit" };
   }
   return managed === undefined
