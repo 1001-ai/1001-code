@@ -7336,9 +7336,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           yield* settle;
           assert.equal(harness.processQueues.length, 2);
           assert.notInclude(append(), "Prefer neither.");
-        }).pipe(
-          Effect.provide(layerAdapterTest),
-        ),
+        }).pipe(Effect.provide(layerAdapterTest)),
       ),
   );
 

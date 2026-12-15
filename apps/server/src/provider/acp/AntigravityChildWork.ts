@@ -1605,7 +1605,8 @@ async function readDiskSwarmMembersByConversationId(
   const byConversation = new Map<string, DiskSwarmMember>();
   for (const [name, member] of Object.entries(members)) {
     const convId = member.conversation_id;
-    if (convId === undefined || convId === rootSessionId || !isValidAntigravityNativeId(convId)) continue;
+    if (convId === undefined || convId === rootSessionId || !isValidAntigravityNativeId(convId))
+      continue;
     const role = member.role ?? "worker";
     if (role === "coordinator") continue;
     const killed =

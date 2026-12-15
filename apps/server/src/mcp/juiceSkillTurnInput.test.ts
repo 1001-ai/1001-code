@@ -279,7 +279,9 @@ it.live(
         const layer = McpClientOAuth.layer.pipe(
           Layer.provide(ServerSecretStore.layer),
           Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-juice-oauth-" })),
-          Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer)),
+          Layer.provide(
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.layer),
+          ),
         );
 
         const resolved: ResolvedMcpServer = {
