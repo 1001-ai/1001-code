@@ -17912,6 +17912,8 @@
     ["environment"],
     "? Det stoppar pågående trådar som delar den här inloggningen. Trådhistoriken behålls."
   ],
+  "305c94a03a5b368c": "Delad inloggning med ~/.codex. Om du loggar ut här förblir du inloggad i skrivbordsprogrammet och CLI.",
+  "3db6e7d7e027617c": "Separat inloggning. Om du loggar in eller ut här påverkas varken skrivbordsprogrammet eller CLI.",
   "16eb9cfd35dd38cd": "Leverantörens inloggningsterminal är inte längre tillgänglig.",
   "918e0fc512a9f13b": "Kunde inte skicka indata till leverantörens inloggningsterminal.",
   "3dc5298b137a9434": [

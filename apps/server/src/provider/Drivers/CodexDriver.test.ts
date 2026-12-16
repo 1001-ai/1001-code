@@ -7,7 +7,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodePath from "node:path";
 import { expect, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
+import {
+  CodexSettings,
+  EnvironmentId,
+  ProviderInstanceId,
+  ProviderSessionId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -107,6 +113,7 @@ const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 const noSpawn = ChildProcessSpawner.make(() =>
   Effect.die("Disabled Codex must not spawn a process"),
 );
+const decodeCodexSettings = Schema.decodeUnknownEffect(CodexSettings);
 const encodeCredentials = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 // An adjust waits for the work its timers wake, so an event sent from a timer reaches the
@@ -400,6 +407,80 @@ it.layer(layerTest)("CodexDriver", (it) => {
           env: { CODEX_HOME: sharedHome },
         });
       }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, noSpawn)),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "isolates the shared login on sign-out and only sends logout to the private home",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const { stateDir } = yield* ServerConfig.ServerConfig;
+        const home = yield* fs.makeTempDirectoryScoped();
+        const shared = NodePath.join(home, ".codex");
+        const sharedAuth = NodePath.join(shared, "auth.json");
+        const instanceId = ProviderInstanceId.make("codex");
+        const shadow = NodePath.join(stateDir, "providers", "codex", instanceId, "shadow");
+        const binaryPath = NodePath.join(home, "codex");
+        const peer = NodePath.join(import.meta.dirname, "../testFixtures/codexLoginMockPeer.mjs");
+        yield* fs.makeDirectory(shared);
+        yield* fs.writeFileString(sharedAuth, "shared credential");
+        yield* fs.writeFileString(
+          binaryPath,
+          `#!/bin/sh
+export T3_CODEX_LOGIN_LOG="$CODEX_HOME/requests.jsonl"
+exec "${process.execPath}" "${peer}" "$@"
+`,
+        );
+        yield* fs.chmod(binaryPath, 0o755);
+        yield* settings.updateProviderInstance({
+          operation: "upsert",
+          instanceId,
+          instance: {
+            driver: CodexDriver.driverKind,
+            config: { binaryPath, setupMode: "existing" },
+          },
+        });
+        const load = Effect.gen(function* () {
+          const saved = (yield* settings.getSettings).providerInstances[instanceId]!;
+          return yield* CodexDriver.create({
+            instanceId,
+            displayName: saved.displayName,
+            enabled: false,
+            environment: [{ name: "CODEX_HOME", value: shared, sensitive: false }],
+            config: yield* decodeCodexSettings(saved.config),
+          });
+        }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        const direct = yield* load;
+        expect((yield* direct.snapshot.getSnapshot).setup?.loginScope).toBe("shared");
+        const privateAuth = NodePath.join(shadow, "auth.json");
+        yield* fs.makeDirectory(shadow, { recursive: true });
+        yield* fs.writeFileString(privateAuth, "other credential");
+        expect(yield* direct.auth!.logout(Effect.void).pipe(Effect.flip)).toMatchObject({
+          operation: "logout",
+        });
+        expect(yield* fs.readFileString(privateAuth)).toBe("other credential");
+        yield* fs.remove(privateAuth);
+
+        let stopped = false;
+        yield* direct.auth!.logout(
+          Effect.sync(() => {
+            stopped = true;
+          }),
+        );
+        expect(stopped).toBe(true);
+        expect(yield* fs.exists(NodePath.join(shared, "requests.jsonl"))).toBe(false);
+        expect(yield* fs.exists(privateAuth)).toBe(false);
+        const isolated = yield* load;
+        expect(isolated.continuationIdentity).toEqual(direct.continuationIdentity);
+        expect(isolated.auth!.credentialBinding?.key).toBe(`codex:${shadow}`);
+        expect((yield* isolated.snapshot.getSnapshot).setup?.loginScope).toBe("isolated");
+        yield* isolated.auth!.logout(Effect.void);
+        expect(yield* fs.readFileString(NodePath.join(shadow, "requests.jsonl"))).toContain(
+          "account/logout",
+        );
+        expect(yield* fs.readFileString(sharedAuth)).toBe("shared credential");
+      }),
   );
 
   it.effect("points a shadow home's bundled marketplace at the shadow CODEX_HOME", () =>

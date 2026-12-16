@@ -18046,6 +18046,8 @@
     ["environment"],
     "? Isso interrompe as threads em execução que compartilham este login. O histórico das threads é mantido."
   ],
+  "305c94a03a5b368c": "Login compartilhado com ~/.codex. Ao sair aqui, você continua conectado no aplicativo para desktop e na CLI.",
+  "3db6e7d7e027617c": "Login isolado. Entrar ou sair aqui não afeta o aplicativo para desktop nem a CLI.",
   "16eb9cfd35dd38cd": "O terminal de login do provedor não está mais disponível.",
   "918e0fc512a9f13b": "Não foi possível enviar entrada ao terminal de login do provedor.",
   "3dc5298b137a9434": [

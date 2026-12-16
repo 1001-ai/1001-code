@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EnvironmentId,
   MessageId,
+  type OrchestrationV2ConversationMessage,
   OrchestratorMcpFailure,
   ProjectId,
   ProviderInstanceId,
@@ -20,9 +21,13 @@ import { HttpBody, HttpClient, HttpRouter } from "effect/http";
 import { INBOX_FORWARD_NOT_TEAMMATE } from "../inboxAgent/inboxAgentForward.ts";
 import {
   INBOX_LAUNCH_NEEDS_WORKTREE,
+  INBOX_LAUNCH_NOT_ALLOWED,
+  INBOX_SEND_LOOP,
+  INBOX_SEND_NOT_ALLOWED,
   INBOX_SEND_OTHER_PROJECT,
 } from "../inboxAgent/inboxAgentSend.ts";
 import { recordInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
+import { INBOX_WAKE_CREATED_BY, INBOX_WAKE_CREATION_SOURCE } from "../inboxAgent/inboxAgentWake.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
@@ -49,6 +54,7 @@ const CHAT = ThreadId.make("thread-chat");
 const VOICE = ThreadId.make("thread-voice");
 const INBOX = ThreadId.make("thread-inbox");
 const ELSEWHERE = ThreadId.make("thread-elsewhere");
+const OTHER_INBOX = ThreadId.make("thread-other-inbox");
 
 /**
  * Stand-ins under the real names of the tools the Inbox may use, and one it may not: the gate
@@ -75,6 +81,7 @@ const probe = (name: string) =>
     parameters: Schema.Struct({
       threadId: Schema.optional(Schema.String),
       message: Schema.optional(Schema.String),
+      mode: Schema.optional(Schema.String),
       commentId: Schema.optional(Schema.String),
       workspaceStrategy: Schema.optional(Schema.Unknown),
     }),
@@ -122,12 +129,19 @@ it.effect(
           // An ordinary thread: only the server's record makes it the Inbox.
           [INBOX, liveThreadShell(INBOX)],
           [
+            OTHER_INBOX,
+            { ...liveThreadShell(OTHER_INBOX), projectId: ProjectId.make("project-other") },
+          ],
+          [
             ELSEWHERE,
             { ...liveThreadShell(ELSEWHERE), projectId: ProjectId.make("project-other") },
           ],
         ]);
         const userMessageId = MessageId.make("message-user");
-        recordInboxThread(ProjectId.make("project-acme"), INBOX);
+        recordInboxThread(chat.projectId, INBOX);
+        recordInboxThread(ProjectId.make("project-other"), OTHER_INBOX);
+        const senderRunId = RunId.make("run:sender");
+        let trigger: Partial<OrchestrationV2ConversationMessage> = {};
         const boardCalls: Array<string> = [];
         const serverLayer = McpHttpServer.layerMcpTransport(
           Layer.mergeAll(
@@ -150,12 +164,22 @@ it.effect(
               Layer.mock(ThreadManagementService.ThreadManagementService)({
                 getThreadShell: (threadId) =>
                   Effect.succeed((shells.get(threadId) as typeof chat | undefined) ?? null),
-                // The Inbox's run answers the user's own message.
-                getThreadRecords: () =>
+                getThreadRecords: (threadId) =>
                   Effect.succeed({
-                    runs: [{ id: RunId.make("run:mcp-test"), userMessageId }],
+                    runs: [
+                      {
+                        id: threadId === INBOX ? RunId.make("run:mcp-test") : senderRunId,
+                        userMessageId,
+                      },
+                    ],
                     messages: [
-                      { id: userMessageId, role: "user", createdBy: "user", creationSource: "web" },
+                      {
+                        id: userMessageId,
+                        role: "user",
+                        createdBy: "user",
+                        creationSource: "web",
+                        ...(threadId === INBOX ? trigger : {}),
+                      },
                     ],
                   } as never),
               }),
@@ -309,6 +333,41 @@ it.effect(
         expect(yield* inbox.ran("link_pull_request")).toBe(false);
         expect(yield* inbox.ran("voice_board")).toBe(false);
         expect(boardCalls).toEqual([VOICE]);
+
+        trigger = {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ELSEWHERE,
+          senderRunId,
+        };
+        const send = { threadId: CHAT, message: "Take this." };
+        const launch = { workspaceStrategy: worktree };
+        const relay = { threadId: OTHER_INBOX, mode: "queue", message: "Pass this on." };
+        expect(yield* inbox.ran("t3_thread_launch", launch)).toBe(true);
+        expect(yield* inbox.ran("t3_thread_send", send)).toBe(true);
+        expect(yield* inbox.ran("t3_thread_send", relay)).toBe(true);
+        expect(
+          yield* inbox.refusal("t3_thread_send", { threadId: ELSEWHERE, message: "Direct." }),
+        ).toBe(INBOX_SEND_OTHER_PROJECT);
+        trigger = { ...trigger, senderThreadId: OTHER_INBOX };
+        expect(yield* inbox.refusal("t3_thread_send", relay)).toBe(INBOX_SEND_LOOP);
+        for (const source of [
+          { createdBy: INBOX_WAKE_CREATED_BY, creationSource: INBOX_WAKE_CREATION_SOURCE },
+          {
+            createdBy: "agent",
+            creationSource: "mcp",
+            linkedSender: {
+              environmentId: EnvironmentId.make("linear"),
+              threadId: ThreadId.make("comment-1"),
+              title: "Teammate",
+            },
+          },
+        ] as const) {
+          trigger = source;
+          expect(yield* inbox.refusal("t3_thread_send", send)).toBe(INBOX_SEND_NOT_ALLOWED);
+          expect(yield* inbox.refusal("t3_thread_launch", launch)).toBe(INBOX_LAUNCH_NOT_ALLOWED);
+        }
+        trigger = {};
 
         const ordinary = yield* session(CHAT);
         const ordinaryTools = yield* ordinary.listed;
