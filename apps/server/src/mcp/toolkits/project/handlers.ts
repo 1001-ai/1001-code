@@ -658,9 +658,9 @@ const launchesThread = McpToolAccess.startsThreads(
           SpawnGroup.joinSpawnGroup(context.threads, thread.id, group),
         );
       const link = McpInvocationContext.threadLinkFor(scope, thread.id, thread.title);
-      if (input.notifyOnCompletion === true && caller !== undefined && run !== undefined)
+      if (input.notifyOnCompletion === true && inheritsFrom !== undefined && run !== undefined)
         yield* notifyWhenLaunchEnds({
-          callerId: caller.id,
+          callerId: inheritsFrom.id,
           threadId: thread.id,
           projectId: thread.projectId,
           runId: run.id,
@@ -687,10 +687,14 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
         const { scope, threads, caller } = yield* loadCaller();
         const inheritsFrom = launchInheritsFrom(caller);
         const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-        if (input.notifyOnCompletion === true && caller !== undefined && launched.runId !== null)
+        if (
+          input.notifyOnCompletion === true &&
+          inheritsFrom !== undefined &&
+          launched.runId !== null
+        )
           yield* notifyWhenLaunchEnds(
             {
-              callerId: caller.id,
+              callerId: inheritsFrom.id,
               threadId: launched.threadId,
               projectId: launched.projectId,
               runId: launched.runId,
