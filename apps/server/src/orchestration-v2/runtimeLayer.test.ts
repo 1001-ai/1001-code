@@ -227,28 +227,23 @@ const antigravityProviderInstance = {
   },
 } satisfies ProviderInstance;
 
-const layerTestProviderInstanceRegistry = Layer.merge(
-  ModelManifest.layerTest,
+const testProviderRegistry = (instances: ReadonlyArray<ProviderInstance>) =>
   Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-    getInstance: (instanceId) =>
-      Effect.succeed(
-        [
-          providerInstance,
-          alternateProviderInstance,
-          claudeProviderInstance,
-          antigravityProviderInstance,
-        ].find((instance) => instanceId === instance.instanceId),
-      ),
-    listInstances: Effect.succeed([
-      providerInstance,
-      alternateProviderInstance,
-      claudeProviderInstance,
-      antigravityProviderInstance,
-    ]),
+    getInstance: (id) => Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+    listInstances: Effect.succeed(instances),
     listUnavailable: Effect.succeed([]),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.never,
-  }),
+  });
+
+const layerTestProviderInstanceRegistry = Layer.merge(
+  ModelManifest.layerTest,
+  testProviderRegistry([
+    providerInstance,
+    alternateProviderInstance,
+    claudeProviderInstance,
+    antigravityProviderInstance,
+  ]),
 );
 
 const watchedPullRequestDetail = (input: {
@@ -12495,7 +12490,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      const initial = yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`recovery:message:${scenario}`),
         threadId,
@@ -12690,45 +12685,37 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
           threadId,
           reason: "user",
         });
-        const delivered = yield* Deferred.make<void>();
-        const threads = yield* ThreadManagementService.ThreadManagementService;
-        const event: OrchestrationV2DomainEvent = {
-          id: EventId.make("failover:failed"),
-          type: "run.updated",
-          threadId,
-          occurredAt: now,
-          payload: failed,
-        };
+        const instances = providers.map((account) => {
+          const instance = account === source ? providerInstance : alternateProviderInstance;
+          const snapshot = Effect.succeed(account);
+          return {
+            ...instance,
+            snapshot: { ...instance.snapshot, getSnapshot: snapshot, refresh: snapshot },
+          };
+        });
+        // Replay the committed failure so the worker cannot miss it during subscription.
         const worker = codexFailoverLayer.pipe(
           Layer.provide(
-            Layer.mergeAll(
+            Layer.merge(
               Layer.succeed(Orchestrator.OrchestratorV2, {
                 ...orchestrator,
-                streamDomainEvents: Stream.make(event),
+                streamDomainEvents: orchestrator.streamDomainEventsFrom(initial.sequence),
               }),
-              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-                getInstance: (id) => {
-                  const instance =
-                    id === source.instanceId ? providerInstance : alternateProviderInstance;
-                  return Effect.succeed({
-                    ...instance,
-                    snapshot: {
-                      ...instance.snapshot,
-                      refresh: Effect.succeed(id === source.instanceId ? source : target),
-                    },
-                  });
-                },
-              }),
-              Layer.mock(ThreadManagementService.ThreadManagementService)({
-                dispatch: (input) =>
-                  threads
-                    .dispatch(input)
-                    .pipe(Effect.tap(() => Deferred.succeed(delivered, undefined))),
-              }),
+              testProviderRegistry(instances),
             ),
           ),
         );
-        yield* Deferred.await(delivered).pipe(Effect.provide(worker));
+        yield* orchestrator.streamDomainEventsFrom(initial.sequence).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.created" &&
+              event.threadId === threadId &&
+              event.payload.manualContinuationOfRunId === failed.id,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.provide(worker),
+        );
         yield* orchestrator.dispatch(command);
         const after = yield* orchestrator.getThreadProjection(threadId);
         assert.lengthOf(after.runs, 2);
