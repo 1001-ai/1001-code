@@ -40,20 +40,16 @@ const CHAT_MARKDOWN_IMAGE_SIZE_CLASS_NAME = cn(
 const CHARACTER_REFERENCE = /&(?=#?[A-Za-z0-9]+;)/g;
 
 export function markdownImageCopy(alt: string, src: string, title: string | undefined): string {
+  // Alt text is plain, so its emphasis, code and math marks were literal.
   const escapedAlt = alt
-    .replaceAll("\\", "\\\\")
-    .replaceAll("[", "\\[")
-    .replaceAll("]", "\\]")
-    .replaceAll("<", "\\<")
-    // Alt text is plain, so its emphasis and code marks were literal.
-    .replace(/[*_`~]/g, "\\$&")
+    .replace(/[\\[\]<*_`~$]/g, "\\$&")
     .replace(CHARACTER_REFERENCE, "\\&")
     // Escapes after a bare drive colon would paste back literally; `C\:` opts out of that.
     .replace(DRIVE_COLON, "$1$2\\:");
   const titleSuffix =
     title === undefined
       ? ""
-      : ` "${title.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replace(CHARACTER_REFERENCE, "\\&")}"`;
+      : ` "${title.replace(/[\\"]/g, "\\$&").replace(CHARACTER_REFERENCE, "\\&")}"`;
   // A raw line break in alt or title would end the paragraph or start a new block once pasted back.
   return markdownImageSource(escapedAlt, src, titleSuffix).replace(
     /[\r\n]/g,
