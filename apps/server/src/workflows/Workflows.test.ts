@@ -4,10 +4,15 @@ import { assert, it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import {
   EnvironmentId,
+  MessageId,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  RunId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -27,15 +32,14 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect } from "vite-plus/test";
 
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
-import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as VerificationWorkflow from "./PreMergeVerification.ts";
-import { VerificationCheckout } from "./VerificationCheckout.ts";
+import * as VerificationCheckout from "./VerificationCheckout.ts";
 import {
   COUNCIL,
   IMPLEMENTER,
   PreMergeVerification,
+  VerificationError,
   VERIFICATION_WORKFLOW,
 } from "./verification.ts";
 import { daily, every, Tick, webhook, WebhookRequest } from "./triggers.ts";
@@ -1179,24 +1183,115 @@ const status =
   (run: WorkflowRun) =>
     statuses.includes(run.status);
 
+function verificationRecords(
+  shell: OrchestrationV2ThreadShell,
+  input: string,
+  exitCode: number,
+): OrchestrationV2ThreadProjection {
+  const threadId = shell.id;
+  const runId = shell.activeRunId ?? RunId.make("verification");
+  const userMessageId = MessageId.make(`request:${runId}`);
+  const { createdAt, modelSelection } = shell;
+  return {
+    ...idleThreadProjection(shell),
+    runs: [
+      {
+        id: runId,
+        threadId,
+        ordinal: 1,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        providerThreadId: null,
+        userMessageId,
+        rootNodeId: null,
+        activeAttemptId: null,
+        status: "running",
+        requestedAt: createdAt,
+        startedAt: createdAt,
+        completedAt: null,
+        checkpointId: null,
+        contextHandoffId: null,
+      },
+    ],
+    messages: [
+      {
+        id: userMessageId,
+        threadId,
+        runId,
+        nodeId: null,
+        role: "user",
+        createdBy: "system",
+        creationSource: "server",
+        text: "Verify",
+        attachments: [],
+        streaming: false,
+        createdAt,
+        updatedAt: createdAt,
+      },
+    ],
+    turnItems: [
+      {
+        id: TurnItemId.make(`check:${runId}`),
+        threadId,
+        runId,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 1,
+        title: null,
+        type: "command_execution",
+        status: "completed",
+        input,
+        exitCode,
+        startedAt: createdAt,
+        completedAt: createdAt,
+        updatedAt: createdAt,
+      },
+    ],
+  };
+}
+
 it.effect(
   "pre-merge verification pins evidence, serializes attempts and requires human steering after three failures",
   () =>
     Effect.gen(function* () {
+      const owner = ThreadId.make("owner");
+      const caller = ProviderInstanceId.make("codex");
+      const verifier = ProviderInstanceId.make("antigravity");
+      const ownerShell = {
+        ...liveThreadShell(owner),
+        modelSelection: { instanceId: caller, model: IMPLEMENTER.model },
+      };
+      const { projectId } = ownerShell;
+      const shells = new Map<ThreadId, OrchestrationV2ThreadShell>([[owner, ownerShell]]);
+      const ownerRecords = verificationRecords(ownerShell, "/bin/zsh -lc 'test affected'", 0);
+      const previous = verificationRecords(
+        { ...ownerShell, activeRunId: RunId.make("previous") },
+        "test all",
+        0,
+      );
       const { boot, agents, database } = yield* harness(undefined, ({ service }) => ({
         ...service,
         start: (input) =>
           service.start(input).pipe(
-            Effect.map((turn) => ({
-              ...turn,
-              threadId: `workflow:verify:${input.origin.runId}`,
-            })),
+            Effect.map((turn) => {
+              const threadId = ThreadId.make(`workflow:verify:${input.origin.runId}`);
+              const workspace = input.launch?.workspace;
+              const instanceId = ProviderInstanceId.make(input.model!.instanceId);
+              shells.set(threadId, {
+                ...liveThreadShell(threadId, { activeRunId: RunId.make(turn.turnId) }),
+                providerInstanceId: instanceId,
+                modelSelection: { instanceId, model: input.model!.model },
+                worktreePath:
+                  workspace?.type === "existing_worktree" ? workspace.worktreePath : null,
+                workflowRun: { environmentId: EnvironmentId.make("test"), ...input.origin },
+              });
+              return { ...turn, threadId };
+            }),
           ),
       }));
-      const owner = ThreadId.make("owner");
-      const projectId = liveThreadShell(owner).projectId;
-      const caller = ProviderInstanceId.make("codex");
-      const verifier = ProviderInstanceId.make("antigravity");
       const ref = { projectId, host: "github.com", repository: "acme/example", number: 7 };
       const candidate = {
         ...ref,
@@ -1238,91 +1333,66 @@ it.effect(
       const messages: string[] = [];
       let exitCode = 0;
       let available = false;
-      const layer = VerificationWorkflow.layer.pipe(
-        Layer.provide(
-          Layer.mock(VerificationCheckout)({
-            resolve: () => Effect.sync(() => ({ ...candidate })),
-            prepare: (_candidate, runId) =>
-              Effect.succeed({ path: `/checkout/${runId}`, commit: "commit" }),
-            remove: (runId) =>
-              Effect.gen(function* () {
-                cleaned.add(runId);
-                if (runId === cancelledRun) yield* Deferred.succeed(cancelledCleanup, undefined);
-              }),
-            validate: () => Effect.void,
+      const checkouts = new Map<string, VerificationCheckout.Checkout>();
+      const checkoutLayer = Layer.succeed(VerificationCheckout.VerificationCheckout, {
+        resolve: () => Effect.sync(() => ({ ...candidate })),
+        prepare: (revision, runId) =>
+          Effect.sync(() => {
+            const folder = { path: `/checkout/${runId}`, commit: revision.headSha };
+            checkouts.set(folder.path, folder);
+            return folder;
           }),
-        ),
-        Layer.provide(
-          Layer.mock(ProviderRegistry)({
-            getProviders: Effect.sync(() =>
-              [IMPLEMENTER, ...(available ? [COUNCIL] : [])].map(({ driver, model }) => ({
-                driver: ProviderDriverKind.make(driver),
-                instanceId: ProviderInstanceId.make(driver),
-                enabled: true,
-                installed: true,
-                version: null,
-                status: "ready" as const,
-                auth: { status: "authenticated" as const },
-                checkedAt: "2026-01-01T00:00:00Z",
-                slashCommands: [],
-                skills: [],
-                models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
-              })),
-            ),
+        remove: (runId) =>
+          Effect.gen(function* () {
+            checkouts.delete(`/checkout/${runId}`);
+            cleaned.add(runId);
+            if (runId === cancelledRun) yield* Deferred.succeed(cancelledCleanup, undefined);
           }),
+        validate: (folder) =>
+          checkouts.get(folder.path)?.commit === folder.commit
+            ? Effect.void
+            : Effect.fail(new VerificationError({ problem: "Missing checkout" })),
+      });
+      const participants = Layer.succeed(VerificationWorkflow.VerificationParticipants, {
+        getProviders: Effect.sync(() =>
+          [IMPLEMENTER, ...(available ? [COUNCIL] : [])].map(({ driver, model }) => ({
+            driver: ProviderDriverKind.make(driver),
+            instanceId: ProviderInstanceId.make(driver),
+            enabled: true,
+            installed: true,
+            version: null,
+            status: "ready" as const,
+            auth: { status: "authenticated" as const },
+            checkedAt: "2026-01-01T00:00:00Z",
+            slashCommands: [],
+            skills: [],
+            models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+          })),
         ),
-        Layer.provide(
-          Layer.mock(ThreadManagementService)({
-            getThreadShell: (id) => {
-              const runId = id.slice("workflow:verify:".length);
-              return Effect.succeed(
-                id === owner
-                  ? {
-                      ...liveThreadShell(id),
-                      modelSelection: { instanceId: caller, model: IMPLEMENTER.model },
-                    }
-                  : {
-                      ...liveThreadShell(id),
-                      worktreePath: `/checkout/${runId}`,
-                      modelSelection: { instanceId: verifier, model: COUNCIL.model },
-                      workflowRun: {
-                        environmentId: EnvironmentId.make("test"),
-                        runId,
-                        workflow: VERIFICATION_WORKFLOW,
-                        step: "Verify end to end",
-                      },
-                    },
-              );
-            },
-            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-            getThreadRecords: (id) =>
-              Effect.succeed({
-                runs: [
-                  {
-                    modelSelection:
-                      id === owner
-                        ? { instanceId: caller, model: IMPLEMENTER.model }
-                        : { instanceId: verifier, model: COUNCIL.model },
-                  },
-                ],
-                messages: [{ createdBy: "system", creationSource: "server" }],
-                turnItems: [
-                  {
-                    type: "command_execution",
-                    status: "completed",
-                    input: id === owner ? "/bin/zsh -lc 'test affected'" : "test all",
-                    exitCode: id === owner ? 0 : exitCode,
-                  },
-                ],
-              } as never),
-            sendToThread: (input) =>
-              Effect.sync(() => {
-                assert.equal(input.threadId, owner);
-                messages.push(input.text);
-                return {} as never;
-              }),
+        getThreadShell: (id) => Effect.sync(() => shells.get(id) ?? null),
+        isProviderInstanceEnabledForProject: (input) =>
+          Effect.succeed(
+            input.projectId === projectId && input.instanceId === verifier && available,
+          ),
+        getThreadRecords: (id, _fields, filter) =>
+          Effect.sync(() => {
+            if (id !== owner) return verificationRecords(shells.get(id)!, "test all", exitCode);
+            return {
+              ...ownerRecords,
+              turnItems: [...previous.turnItems, ...ownerRecords.turnItems].filter(
+                (item) =>
+                  filter?.turnItemRunId === undefined || item.runId === filter.turnItemRunId,
+              ),
+            };
           }),
-        ),
+        notify: (input) =>
+          Effect.sync(() => {
+            assert.equal(input.threadId, owner);
+            messages.push(input.text);
+          }),
+      });
+      const layer = Layer.effect(PreMergeVerification, VerificationWorkflow.make).pipe(
+        Layer.provide(Layer.mergeAll(checkoutLayer, participants, WorkflowStore.layer)),
         Layer.provide(database),
       );
       const service = Context.get(yield* Layer.build(layer), PreMergeVerification);
@@ -1341,16 +1411,18 @@ it.effect(
           assert.equal((yield* read()).status, "required");
           assert.include((yield* Effect.flip(start())).message, COUNCIL.model);
           available = true;
-          const fabricated = yield* Effect.flip(
-            service.verify({
-              ref,
-              owner,
-              caller,
-              expectedHeadSha: candidate.headSha,
-              checks: pass.checks,
-            }),
-          );
-          assert.include(fabricated.message, "successful commands");
+          for (const command of ["test all", "test never run"]) {
+            const denied = yield* Effect.flip(
+              service.verify({
+                ref,
+                owner,
+                caller,
+                expectedHeadSha: candidate.headSha,
+                checks: [{ command, observed: "all passed" }],
+              }),
+            );
+            assert.include(denied.message, "successful commands");
+          }
           const [first, duplicate] = yield* Effect.all([start(), start()], {
             concurrency: "unbounded",
           });

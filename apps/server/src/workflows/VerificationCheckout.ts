@@ -20,6 +20,11 @@ const decodeCandidate = Schema.decodeUnknownEffect(Candidate);
 export const Checkout = Schema.Struct({ path: Schema.String, commit: Schema.String });
 export type Checkout = typeof Checkout.Type;
 
+export class VerificationSource extends Context.Service<
+  VerificationSource,
+  Pick<PullRequestService.PullRequestService["Service"], "addressedProject" | "summary">
+>()("t3/workflows/VerificationCheckout/VerificationSource") {}
+
 export class VerificationCheckout extends Context.Service<
   VerificationCheckout,
   {
@@ -38,9 +43,9 @@ export class VerificationCheckout extends Context.Service<
 
 const failed = (problem: string) => (cause: unknown) => new VerificationError({ problem, cause });
 
-const make = Effect.gen(function* () {
+export const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
-  const pullRequests = yield* PullRequestService.PullRequestService;
+  const pullRequests = yield* VerificationSource;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { worktreesDir } = yield* ServerConfig.ServerConfig;
@@ -228,4 +233,6 @@ const make = Effect.gen(function* () {
   return VerificationCheckout.of({ resolve, prepare, validate, remove });
 });
 
-export const layer = Layer.effect(VerificationCheckout, make);
+export const layer = Layer.effect(VerificationCheckout, make).pipe(
+  Layer.provide(Layer.effect(VerificationSource, PullRequestService.PullRequestService)),
+);

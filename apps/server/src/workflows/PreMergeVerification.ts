@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { commandIndicatesFailure } from "@t3tools/shared/toolOutput";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -75,12 +76,50 @@ const brief = (
 Use the project's documented setup and lockfile to prepare dependencies here. Use your shell and file tools to run its prescribed checks, build and exercise the affected paths end to end with isolated test data. Cover normal, failure and regression cases, permissions and data handling. For visible changes start the application locally and inspect it with browser or device tools when available. Close your own preview tabs, stop anything you start and remove temporary files you create.
 Submit a structured verdict with t3_submit_output. List each exact test command you executed and its observed result, and describe what you inspected. Pass only after testing. If verification is incomplete, report blocked with a reason and a concrete next step. For defects report changes_requested. For each problem give severity, file and line or affected component, reproduction, impact and a concrete suggested fix. Put optional performance or simplicity improvements in optimizations. Use empty arrays for no findings or optimizations. Omit secrets and raw logs.`;
 
-const make = Effect.gen(function* () {
+export class VerificationParticipants extends Context.Service<
+  VerificationParticipants,
+  Pick<
+    ThreadManagement.ThreadManagementService["Service"],
+    "getThreadShell" | "getThreadRecords" | "isProviderInstanceEnabledForProject"
+  > & {
+    readonly getProviders: ProviderRegistry.ProviderRegistry["Service"]["getProviders"];
+    readonly notify: (
+      input: ThreadManagement.ThreadManagementSendInput,
+    ) => Effect.Effect<void, VerificationError>;
+  }
+>()("t3/workflows/PreMergeVerification/VerificationParticipants") {}
+
+const participants = Layer.effect(
+  VerificationParticipants,
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const providers = yield* ProviderRegistry.ProviderRegistry;
+    return VerificationParticipants.of({
+      getProviders: providers.getProviders,
+      getThreadShell: threads.getThreadShell,
+      getThreadRecords: threads.getThreadRecords,
+      isProviderInstanceEnabledForProject: threads.isProviderInstanceEnabledForProject,
+      notify: Effect.fn("VerificationParticipants.notify")((input) =>
+        threads.sendToThread(input).pipe(
+          Effect.asVoid,
+          Effect.mapError(
+            (cause) =>
+              new VerificationError({
+                problem: "The owner could not be notified. The report remains on the workflow run.",
+                cause,
+              }),
+          ),
+        ),
+      ),
+    });
+  }),
+);
+
+export const make = Effect.gen(function* () {
   const checkout = yield* VerificationCheckout.VerificationCheckout;
-  const threads = yield* ThreadManagement.ThreadManagementService;
+  const threads = yield* VerificationParticipants;
   const store = yield* WorkflowStore.WorkflowStore;
 
-  const providers = yield* ProviderRegistry.ProviderRegistry;
   const starts = yield* KeyedLock.make<string>();
 
   const shellOf = (threadId: ThreadId) =>
@@ -100,7 +139,7 @@ const make = Effect.gen(function* () {
       !owner ||
       isVerifier(threadId) ||
       owner.modelSelection.model !== IMPLEMENTER.model ||
-      !(yield* providers.getProviders).some(
+      !(yield* threads.getProviders).some(
         (provider) =>
           provider.instanceId === owner.modelSelection.instanceId &&
           provider.driver === IMPLEMENTER.driver,
@@ -115,7 +154,7 @@ const make = Effect.gen(function* () {
 
   const council = Effect.fn("PreMergeVerification.council")(function* (projectId: ProjectId) {
     const available = yield* Effect.filter(
-      (yield* providers.getProviders).filter(
+      (yield* threads.getProviders).filter(
         (provider) =>
           provider.driver === COUNCIL.driver &&
           isUsableProvider(provider) &&
@@ -235,27 +274,17 @@ const make = Effect.gen(function* () {
   ) {
     yield* ownerOf(input.owner);
     const id = `verification:${runId}:${stepName}`;
-    yield* threads
-      .sendToThread({
-        projectId: input.candidate.projectId,
-        threadId: input.owner,
-        commandId: CommandId.make(id),
-        messageId: MessageId.make(id),
-        text: `Pre-merge verification for PR #${input.candidate.number} at ${input.candidate.headSha} (run ${runId}). ${message} Read the result with pull_request_verify using the current head and no checks. This is not authorization to merge.`,
-        attachments: [],
-        mode: "queue",
-        createdBy: "system",
-        creationSource: "server",
-      })
-      .pipe(
-        Effect.mapError(
-          (cause) =>
-            new VerificationError({
-              problem: "The owner could not be notified. The report remains on the workflow run.",
-              cause,
-            }),
-        ),
-      );
+    yield* threads.notify({
+      projectId: input.candidate.projectId,
+      threadId: input.owner,
+      commandId: CommandId.make(id),
+      messageId: MessageId.make(id),
+      text: `Pre-merge verification for PR #${input.candidate.number} at ${input.candidate.headSha} (run ${runId}). ${message} Read the result with pull_request_verify using the current head and no checks. This is not authorization to merge.`,
+      attachments: [],
+      mode: "queue",
+      createdBy: "system",
+      creationSource: "server",
+    });
   });
 
   const inspect = Effect.fn("PreMergeVerification.inspect")(function* (
@@ -568,5 +597,6 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(PreMergeVerification, make).pipe(
+  Layer.provide(participants),
   Layer.provide(WorkflowStore.layer),
 );

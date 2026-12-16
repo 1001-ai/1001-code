@@ -8,7 +8,6 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
-import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VerificationCheckout from "./VerificationCheckout.ts";
 
@@ -68,28 +67,27 @@ it.live(
         baseBranch: "main",
         updatedAt: "2026-01-01T00:00:00.000Z",
       };
-      const forge = Layer.mock(PullRequestService.PullRequestService)({
-        summary: () => Effect.succeed(summary),
-        addressedProject: () =>
-          Effect.succeed({
-            id: projectId,
-            title: "Test",
-            workspaceRoot: root,
-            scripts: [],
-            defaultModelSelection: null,
-            createdAt: summary.updatedAt,
-            updatedAt: summary.updatedAt,
-            repositoryIdentity: {
-              canonicalKey: "github.com/acme/example",
-              provider,
-              owner: "acme",
-              name: "example",
-              locator: { source: "git-remote", remoteName: "origin", remoteUrl: root },
-            },
-          }),
-      });
-      const checkouts = yield* VerificationCheckout.VerificationCheckout.pipe(
-        Effect.provide(VerificationCheckout.layer.pipe(Layer.provide(forge))),
+      const project = {
+        id: projectId,
+        title: "Test",
+        workspaceRoot: root,
+        scripts: [],
+        defaultModelSelection: null,
+        createdAt: summary.updatedAt,
+        updatedAt: summary.updatedAt,
+        repositoryIdentity: {
+          canonicalKey: "github.com/acme/example",
+          provider,
+          owner: "acme",
+          name: "example",
+          locator: { source: "git-remote", remoteName: "origin", remoteUrl: root },
+        },
+      } as const;
+      const checkouts = yield* VerificationCheckout.make.pipe(
+        Effect.provideService(VerificationCheckout.VerificationSource, {
+          summary: () => Effect.succeed(summary),
+          addressedProject: (id) => Effect.succeed(id === projectId ? project : undefined),
+        }),
       );
       const candidate = yield* checkouts.resolve(ref, headSha);
       assert.equal(candidate.baseSha, baseSha);
@@ -115,5 +113,7 @@ it.live(
       assert.isFalse(yield* fs.exists(checkout.path));
       assert.equal(yield* fs.readFileString(path.join(root, "initial")), "owner edit");
       assert.equal(yield* git(root, "rev-parse", "topic"), headSha);
+      yield* git(root, "branch", "-f", "topic", later);
+      assert.match((yield* Effect.flip(checkouts.resolve(ref, headSha))).message, /newer push/);
     }).pipe(Effect.scoped, Effect.provide(services)),
 );
