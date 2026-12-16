@@ -28,10 +28,15 @@ import {
 } from "../../provider/CodexTurnTokenUsage.ts";
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import type { CodexEffectiveRuntime } from "../../provider/CodexManagedRuntime.ts";
-import { classifyCodexManagedError } from "../../provider/CodexManagedErrors.ts";
+import { CODEX_FAILOVER_PREFIX } from "../../provider/codexFallback.ts";
+import {
+  classifyCodexManagedError,
+  isCodexUsageLimitMessage,
+} from "../../provider/CodexManagedErrors.ts";
 import {
   buildCodexInitializeParams,
   codexAppServerEnvironment,
+  codexUsesOpenAiApiKey,
   codexDefaultReasoningEffortOverride,
   resolveCodexAppServerArgs,
 } from "../../provider/CodexProvider.ts";
@@ -1527,6 +1532,9 @@ function withCodexManagedFailure(
   nativeError: unknown,
 ): OrchestrationV2ProviderFailure {
   const managed = classifyCodexManagedError(nativeError);
+  if (!managed && failure.code === "other" && isCodexUsageLimitMessage(failure.message)) {
+    return { ...failure, class: "usage_limit" };
+  }
   return managed === undefined
     ? failure
     : {
@@ -8694,6 +8702,15 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 ),
                 withAppServerDeadline("config/read"),
               );
+            if (turnInput.message.messageId.startsWith(CODEX_FAILOVER_PREFIX)) {
+              // The account can change after discovery, including on an already running CLI.
+              const login = yield* client
+                .request("account/read", {})
+                .pipe(withAppServerDeadline("account/read"));
+              if (!codexUsesOpenAiApiKey(login, config)) {
+                return yield* toProtocolError("Codex fallback requires an OpenAI API-key login.");
+              }
+            }
             const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
             const mcpServerNames =
               config === undefined ? undefined : codexMcpServerNames(config.mcp_servers);

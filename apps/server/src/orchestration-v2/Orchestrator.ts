@@ -244,6 +244,7 @@ import {
 import { newGroupFor } from "./threadGroups.ts";
 import { planThreadDeletion } from "./ThreadDeletion.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { canResumeCodexLimit, CODEX_FAILOVER_PREFIX } from "../provider/codexFallback.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { voiceAgentThread } from "../voiceAgent/voiceAgentThread.ts";
 import { lockedAgentCommandRefusal, lockedAgentMessage } from "../lockedAgents/lockedAgentGuard.ts";
@@ -8123,6 +8124,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
+    const codexFailover = command.messageId.startsWith(CODEX_FAILOVER_PREFIX);
     if (command.manualContinuationOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
       const limited = latestRootProviderFailure(source ?? null, projection.turnItems);
@@ -8131,6 +8133,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         source === undefined ||
         (source.status !== "interrupted" &&
           !(source.status === "failed" && limited?.class === "usage_limit")) ||
+        (codexFailover &&
+          (limited?.class !== "usage_limit" ||
+            projection.thread.providerInstanceId !== source.providerInstanceId ||
+            projection.thread.settledOverride === "settled" ||
+            !canResumeCodexLimit(
+              threadShellFromProjection(projection),
+              yield* serverSettings.getSettings.pipe(mapDispatchError(command)),
+              command.modelSelection?.instanceId,
+              yield* DateTime.now,
+            ) ||
+            (yield* stopReachedRun(command, command.threadId, source.id)))) ||
         latestExecutedRun(projection.runs)?.id !== source.id ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
@@ -8714,7 +8727,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : {
             source: { kind: "system" as const },
             outcome: "updated" as const,
-            summary: "Resumed thread",
+            summary: codexFailover
+              ? "ChatGPT usage limit reached. Automatically switched to pay-as-you-go API-key billing."
+              : "Resumed thread",
           };
     const dispatchText =
       command.manualContinuationOfRunId !== undefined

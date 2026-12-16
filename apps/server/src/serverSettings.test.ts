@@ -239,6 +239,69 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("allows only a single ChatGPT to authenticated Codex API-key fallback", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const driver = ProviderDriverKind.make("codex");
+      const source = {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver,
+        enabled: true,
+        installed: true,
+        version: null,
+        status: "ready",
+        checkedAt: "2026-07-12T12:00:00.000Z",
+        auth: { status: "authenticated", type: "chatgpt" },
+        models: [],
+        skills: [],
+        slashCommands: [],
+      } as const;
+      const target = {
+        ...source,
+        instanceId: ProviderInstanceId.make("api"),
+        auth: { ...source.auth, type: "apiKey", usesOpenAiApiKey: true as const },
+      };
+      const save = (fallbackInstanceId: string, type: string, enabled = true, verified = true) =>
+        service.updateSettings(
+          {
+            providerInstances: {
+              [source.instanceId]: { driver, config: { fallbackInstanceId } },
+              [target.instanceId]: { driver, enabled },
+            },
+          },
+          [source, { ...target, auth: { ...(verified ? target.auth : source.auth), type } }],
+        );
+      for (const invalid of [
+        save("api", "chatgpt"),
+        save("api", "apiKey", false),
+        save("api", "apiKey", true, false),
+        save("codex", "apiKey"),
+        save("missing", "apiKey"),
+      ]) {
+        assert.equal((yield* Effect.flip(invalid)).operation, "configure-codex-fallback");
+      }
+      yield* save("api", "apiKey");
+      const cycle = yield* Effect.flip(
+        service.updateProviderInstance(
+          {
+            operation: "upsert",
+            instanceId: target.instanceId,
+            instance: { driver, config: { fallbackInstanceId: source.instanceId } },
+          },
+          {},
+          [source, target],
+        ),
+      );
+      assert.equal(cycle.operation, "configure-codex-fallback");
+      yield* service.updateProviderInstance({
+        operation: "upsert",
+        instanceId: source.instanceId,
+        instance: { driver },
+      });
+      yield* service.updateProviderInstance({ operation: "remove", instanceId: target.instanceId });
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("deep merges nested settings updates without dropping siblings", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;

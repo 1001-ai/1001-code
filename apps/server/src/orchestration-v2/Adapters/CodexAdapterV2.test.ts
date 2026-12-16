@@ -2134,6 +2134,79 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     ),
   );
 
+  it.effect("refuses API failover if the live Codex session has switched to ChatGPT", () =>
+    Effect.gen(function* () {
+      const nativeThreadId = "fallback-auth";
+      const preamble = codexReplayPreamble({
+        nativeThreadId,
+        nativeTurnId: "unused",
+        prompt: "Hello",
+      });
+      const harness = yield* makeCodexReplayHarness(
+        makeCodexReplayTranscript({
+          scenario: "fallback-auth",
+          entries: [
+            ...preamble.slice(0, 5),
+            {
+              type: "expect_outbound",
+              frame: {
+                id: 3,
+                method: "thread/name/set",
+                params: { threadId: nativeThreadId, name: CODEX_TEST_THREAD_TITLE },
+              },
+            },
+            { type: "emit_inbound", frame: { id: 3, result: {} } },
+            {
+              type: "expect_outbound",
+              frame: {
+                id: 4,
+                method: "config/read",
+                params: { cwd: "/workspace", includeLayers: false },
+              },
+            },
+            { type: "emit_inbound", frame: { id: 4, result: { config: {}, origins: {} } } },
+            { type: "expect_outbound", frame: { id: 5, method: "account/read", params: {} } },
+            {
+              type: "emit_inbound",
+              frame: {
+                id: 5,
+                result: {
+                  requiresOpenaiAuth: true,
+                  account: { type: "chatgpt", email: "demo@acme.test", planType: "plus" },
+                },
+              },
+            },
+          ],
+        }),
+      );
+      const { message: _message, ...input } = makeCodexTestTurnInput({
+        threadId: harness.threadId,
+        providerThread: harness.providerThread,
+        now: yield* DateTime.now,
+        attemptId: RunAttemptId.make("fallback"),
+        text: "Hello",
+      });
+      const failure = yield* Effect.flip(
+        harness.runtime.resumeTurn!({
+          ...input,
+          messageId: MessageId.make("codex-api-failover:thread:run"),
+        }),
+      );
+      assert.instanceOf(failure.cause, ProviderAdapter.ProviderAdapterProtocolError);
+      assert.include(failure.cause.message, "requires an OpenAI API-key login");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
   it.effect.each(["native"] as const)(
     "resumes Codex without a prompt only for an existing conversation (%s)",
     (mode) =>
@@ -9021,6 +9094,31 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       errorInfo: { httpConnectionFailed: { httpStatusCode: 503 } },
       notification: false,
       expectedClass: "provider_error",
+    },
+    {
+      name: "personal-usage-limit",
+      code: "other",
+      message: "You've hit your usage limit.",
+      notification: false,
+      expectedClass: "usage_limit",
+    },
+    {
+      name: "workspace-credits",
+      code: "other",
+      message: "Your workspace is out of credits.",
+      notification: false,
+      expectedClass: "usage_limit",
+      expectedCode: "workspace_out_of_credits",
+      expectedMessage: "out of credits",
+    },
+    {
+      name: "quota-details",
+      code: "other",
+      details: JSON.stringify({ error: { code: "insufficient_quota" } }),
+      notification: true,
+      expectedClass: "usage_limit",
+      expectedCode: "insufficient_quota",
+      expectedMessage: "quota",
     },
     {
       name: "chatgpt-workspace-limit",

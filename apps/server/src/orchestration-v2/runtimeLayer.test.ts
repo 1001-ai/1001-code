@@ -8,6 +8,7 @@ import { WorkflowForge, unavailable as unavailableForge } from "../workflows/Wor
 import * as ThreadIssueService from "./ThreadIssueService.ts";
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
+import { codexFailoverCommand, layer as codexFailoverLayer } from "./CodexFailoverWorker.ts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -226,28 +227,23 @@ const antigravityProviderInstance = {
   },
 } satisfies ProviderInstance;
 
-const layerTestProviderInstanceRegistry = Layer.merge(
-  ModelManifest.layerTest,
+const testProviderRegistry = (instances: ReadonlyArray<ProviderInstance>) =>
   Layer.succeed(ProviderInstanceRegistry.ProviderInstanceRegistry, {
-    getInstance: (instanceId) =>
-      Effect.succeed(
-        [
-          providerInstance,
-          alternateProviderInstance,
-          claudeProviderInstance,
-          antigravityProviderInstance,
-        ].find((instance) => instanceId === instance.instanceId),
-      ),
-    listInstances: Effect.succeed([
-      providerInstance,
-      alternateProviderInstance,
-      claudeProviderInstance,
-      antigravityProviderInstance,
-    ]),
+    getInstance: (id) => Effect.succeed(instances.find((instance) => instance.instanceId === id)),
+    listInstances: Effect.succeed(instances),
     listUnavailable: Effect.succeed([]),
     streamChanges: Stream.empty,
     subscribeChanges: Effect.never,
-  }),
+  });
+
+const layerTestProviderInstanceRegistry = Layer.merge(
+  ModelManifest.layerTest,
+  testProviderRegistry([
+    providerInstance,
+    alternateProviderInstance,
+    claudeProviderInstance,
+    antigravityProviderInstance,
+  ]),
 );
 
 const watchedPullRequestDetail = (input: {
@@ -12448,6 +12444,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
   );
 
   it.effect.each([
+    "api-failover",
     "resume",
     "resume-started",
     "resume-untagged",
@@ -12493,7 +12490,7 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
         createdBy: "user",
         creationSource: "web",
       });
-      yield* orchestrator.dispatch({
+      const initial = yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`recovery:message:${scenario}`),
         threadId,
@@ -12563,12 +12560,181 @@ it.layer(layerTest)("usage-limit recovery", (it) => {
                 message: "Plan limit reached.",
                 code: "usageLimitExceeded",
                 retryable: null,
-                resetAt,
+                resetAt: scenario === "api-failover" ? null : resetAt,
               },
             },
           },
         ],
       });
+      if (scenario === "api-failover") {
+        const service = yield* ServerSettings.ServerSettingsService;
+        const source = {
+          instanceId: modelSelection.instanceId,
+          driver,
+          enabled: true,
+          installed: true,
+          version: null,
+          status: "ready",
+          checkedAt: DateTime.formatIso(now),
+          auth: { type: "chatgpt", status: "authenticated" },
+          models: [],
+          skills: [],
+          slashCommands: [],
+        } as const;
+        const target = {
+          ...source,
+          instanceId: alternateInstanceId,
+          auth: { ...source.auth, type: "apiKey", usesOpenAiApiKey: true as const },
+        };
+        const providers = [source, target];
+        const settings = yield* service.updateSettings(
+          {
+            providerInstances: {
+              [source.instanceId]: { driver, config: { fallbackInstanceId: target.instanceId } },
+              [target.instanceId]: { driver, enabled: true },
+            },
+          },
+          providers,
+        );
+        const shell = (yield* orchestrator.getThreadShell(threadId))!;
+        const failed = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+        assert.isNull(shell.usageLimitResetAt);
+        const stalled = {
+          ...shell,
+          lastErrorCode: "responseStreamDisconnected",
+          lastError: "exceeded retry limit, last status: 429 Too Many Requests",
+        };
+        const window = {
+          id: "primary",
+          label: "Session",
+          kind: "session",
+          usedPercent: 100,
+        } as const;
+        const limits = { checkedAt: source.checkedAt, windows: [window] };
+        for (const usageLimits of [
+          undefined,
+          { ...limits, checkedAt: DateTime.formatIso(DateTime.subtract(now, { seconds: 1 })) },
+          { ...limits, windows: [{ ...window, resetsAt: source.checkedAt }] },
+          { ...limits, unavailable: { reason: "probeFailed" as const } },
+        ]) {
+          assert.isNull(
+            codexFailoverCommand(
+              stalled,
+              failed,
+              settings,
+              { ...source, usageLimits },
+              target,
+              now,
+            ),
+          );
+        }
+        assert.isNotNull(
+          codexFailoverCommand(
+            stalled,
+            failed,
+            settings,
+            { ...source, usageLimits: limits },
+            target,
+            now,
+          ),
+        );
+        assert.isNull(
+          codexFailoverCommand(
+            shell,
+            failed,
+            settings,
+            source,
+            { ...target, auth: source.auth },
+            now,
+          ),
+        );
+        assert.isNull(
+          codexFailoverCommand(
+            { ...shell, latestRunStopRequested: true },
+            failed,
+            settings,
+            source,
+            target,
+            now,
+          ),
+        );
+        assert.isNull(
+          codexFailoverCommand(
+            { ...shell, usageLimitResetAt: resetAt },
+            failed,
+            { ...settings, snoozeLimitedThreads: true },
+            source,
+            target,
+            now,
+          ),
+        );
+        const command = codexFailoverCommand(shell, failed, settings, source, target, now)!;
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make("failover:snooze"),
+          threadId,
+          snoozedUntil: resetAt,
+        });
+        yield* Effect.flip(
+          orchestrator.dispatch({ ...command, commandId: CommandId.make("failover:stale") }),
+        );
+        assert.isNotNull((yield* orchestrator.getThreadShell(threadId))!.snoozedUntil);
+        yield* orchestrator.dispatch({
+          type: "thread.unsnooze",
+          commandId: CommandId.make("failover:wake"),
+          threadId,
+          reason: "user",
+        });
+        const instances = providers.map((account) => {
+          const instance = account === source ? providerInstance : alternateProviderInstance;
+          const snapshot = Effect.succeed(account);
+          return {
+            ...instance,
+            snapshot: { ...instance.snapshot, getSnapshot: snapshot, refresh: snapshot },
+          };
+        });
+        // Replay the committed failure so the worker cannot miss it during subscription.
+        const worker = codexFailoverLayer.pipe(
+          Layer.provide(
+            Layer.merge(
+              Layer.succeed(Orchestrator.OrchestratorV2, {
+                ...orchestrator,
+                streamDomainEvents: orchestrator.streamDomainEventsFrom(initial.sequence),
+              }),
+              testProviderRegistry(instances),
+            ),
+          ),
+        );
+        yield* orchestrator.streamDomainEventsFrom(initial.sequence).pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.created" &&
+              event.threadId === threadId &&
+              event.payload.manualContinuationOfRunId === failed.id,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.provide(worker),
+        );
+        yield* orchestrator.dispatch(command);
+        const after = yield* orchestrator.getThreadProjection(threadId);
+        assert.lengthOf(after.runs, 2);
+        assert.equal(after.thread.providerInstanceId, target.instanceId);
+        assert.equal(after.runs[1]?.manualContinuationOfRunId, run.id);
+        assert.equal(after.runs[1]?.status, "starting");
+        assert.include(after.messages.at(-1)?.notification?.summary, "pay-as-you-go");
+        assert.isNull(
+          codexFailoverCommand(
+            shell,
+            { ...failed, userMessageId: command.messageId },
+            settings,
+            source,
+            target,
+            now,
+          ),
+        );
+        return;
+      }
       if (scenario === "queued-resume") {
         const queuedRun = projection.runs[1]!;
         yield* events.write({

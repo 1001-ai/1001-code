@@ -84,6 +84,8 @@ export const ServerProviderAuth = Schema.Struct({
   workspaceId: Schema.optional(TrimmedNonEmptyString),
   /** Origin of the custom endpoint the instance sends its requests to. */
   endpoint: Schema.optional(TrimmedNonEmptyString),
+  /** Codex confirmed both an API-key login and a native OpenAI API route. */
+  usesOpenAiApiKey: Schema.optional(Schema.Literal(true)),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 

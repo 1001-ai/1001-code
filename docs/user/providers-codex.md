@@ -37,6 +37,14 @@ CODEX_HOME=~/.codex_personal codex login
 
 To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
 
+## Resume with API billing
+
+To keep working when ChatGPT reaches a usage limit or your workspace runs out of credits, sign in to a second Codex instance with an OpenAI API key. Use a separate home or shadow home so the two logins stay independent.
+
+In **Settings → Providers**, select the ChatGPT instance and choose the **Fallback API-key provider**. Only enabled Codex instances using an API key with the OpenAI API are eligible. The default is **Off**.
+
+When a new turn hits a confirmed limit, the thread switches once and shows a notice. Stopping or snoozing the thread prevents the switch. If you automatically snooze limited threads, a future reset time takes priority over fallback. **The resumed turn and subsequent work in that thread use pay-as-you-go API billing.** Use the model picker to switch back to ChatGPT. Set the fallback to **Off** to prevent future automatic switches.
+
 ## Connect a ChatGPT account
 
 T3 Code can also run its own Codex runtime on a ChatGPT account connection. Open **Settings → Providers → Add provider → Codex** and choose **Connect a ChatGPT account instead**. Connections you made earlier keep working as before.

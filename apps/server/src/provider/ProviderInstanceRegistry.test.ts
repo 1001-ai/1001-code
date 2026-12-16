@@ -351,6 +351,14 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
       const retired = (yield* registry.getInstance(instanceId))!.orchestrationAdapter.retired!;
       const retiredFiber = yield* retired.pipe(Effect.forkChild({ startImmediately: true }));
 
+      yield* mutator.reconcile({
+        [instanceId]: {
+          ...entry,
+          config: makeCodexConfig({ fallbackInstanceId: ProviderInstanceId.make("api") }),
+        },
+      });
+      expect(retiredFiber.pollUnsafe()).toBeUndefined();
+
       yield* mutator.reconcile({ [instanceId]: { ...entry, displayName: "Renamed" } });
       expect(retiredFiber.pollUnsafe()).toBeUndefined();
 

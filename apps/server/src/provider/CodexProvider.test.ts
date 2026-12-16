@@ -18,6 +18,7 @@ import {
   applyPreferredCodexDefaultModel,
   checkCodexProviderStatus,
   codexCustomEndpoint,
+  codexUsesOpenAiApiKey,
   codexRoutesSpendNativeQuota,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
@@ -345,6 +346,20 @@ it("marks the most preferred available model as default", () => {
       { slug: "gpt-5.4", isDefault: undefined },
     ],
   );
+});
+
+it("allows API failover only when the live login and all routes use the OpenAI API", () => {
+  const login = { account: { type: "apiKey" }, requiresOpenaiAuth: true } as const;
+  assert.isTrue(codexUsesOpenAiApiKey(login, {}));
+  assert.isTrue(codexUsesOpenAiApiKey(login, { openai_base_url: "https://api.openai.com/v1" }));
+  assert.isFalse(codexUsesOpenAiApiKey({ ...login, requiresOpenaiAuth: false }, {}));
+  for (const config of [
+    undefined,
+    { model_provider: "custom" },
+    { openai_base_url: "https://chatgpt.com/backend-api" },
+    { model_providers: { openai: { base_url: "https://proxy.example.com/v1" } } },
+  ])
+    assert.isFalse(codexUsesOpenAiApiKey(login, config));
 });
 
 it("reports native quota only for an OpenAI login on a native route", () => {
