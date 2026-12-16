@@ -318,7 +318,7 @@ function scrollInnerScrollersTo(root: HTMLElement, citation: AssistantCitation, 
   if (range === null) return;
   for (let box = root.parentElement; box !== null && box !== outer; box = box.parentElement) {
     if (box.scrollHeight <= box.clientHeight) continue;
-    const { overflowY } = getComputedStyle(box);
+    const { overflowY } = (box.ownerDocument.defaultView ?? window).getComputedStyle(box);
     if (overflowY !== "auto" && overflowY !== "scroll") continue;
     const rangeRect = range.getBoundingClientRect();
     const boxRect = box.getBoundingClientRect();
