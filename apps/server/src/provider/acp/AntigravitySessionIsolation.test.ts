@@ -52,7 +52,11 @@ import {
   type AntigravityProfile,
 } from "../antigravityAuthSupport.ts";
 import { makeAntigravityAcpRuntime } from "./AntigravityAcpSupport.ts";
-import { readAntigravityChildWork, readAntigravityPendingReply } from "./AntigravityChildWork.ts";
+import {
+  readAntigravityChildWork,
+  readAntigravityPendingReply,
+  readAntigravityPromptBackgroundActivity,
+} from "./AntigravityChildWork.ts";
 import { autoApproved, CHILD, makeProfile, ROOT } from "./AntigravityChildWork.testkit.ts";
 import {
   antigravityProfileRoot,
@@ -607,6 +611,34 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
         });
         expect(detachedWork?.conversationId).toBe(detachedChild);
         expect(detachedWork?.steps?.at(-1)?.text).toBe("detached marker 9001");
+
+        // The watchdog must read both the roster and its workers inside the migrated slot.
+        const swarm = path.join(
+          profileRoot!,
+          ANTIGRAVITY_SESSIONS_DIR,
+          detachedSlotId,
+          "brain",
+          detachedRoot,
+          ".system_generated",
+          "swarm",
+        );
+        yield* fs.makeDirectory(swarm, { recursive: true });
+        yield* fs.writeFileString(
+          path.join(swarm, "members.json"),
+          JSON.stringify({
+            members: {
+              worker: { conversation_id: detachedChild, role: "worker", wake_mode: "working" },
+            },
+          }),
+        );
+        const activity = yield* readAntigravityPromptBackgroundActivity({
+          profileDirectory: profile,
+          rootSessionId: detachedRoot,
+          agentStartedAt: 0,
+        });
+        expect(activity?.progressTokens).toEqual([
+          expect.stringMatching(new RegExp(`^${detachedChild}:[1-9][0-9]*:0$`)),
+        ]);
 
         // Verify AntigravityUsage aggregates both migrated slots under ONE scan rooted at sessions/.
         const scans = yield* usage.scan({
