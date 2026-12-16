@@ -1,3 +1,6 @@
+import { recordInboxThread } from "../../inboxAgent/inboxAgentThreads.ts";
+import { inboxCodexThreadParams } from "../../lockedAgents/lockedAgentCodexLock.ts";
+import { INBOX_AGENT_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import {
   makeProviderTextDeltaCoalescer,
@@ -10,6 +13,7 @@ import {
   CheckpointId,
   CodexSettings,
   EnvironmentId,
+  LOCKED_AGENT_TOOL_NAMES,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -2806,6 +2810,184 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         );
         assert.equal(requests.filter((method) => method === "turn/start").length, 1);
         assert.isBelow(requests.indexOf("thread/inject_items"), requests.indexOf("turn/start"));
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect(
+    "locks a full-access Inbox on Codex and delivers only its memory and guarded tools",
+    () =>
+      Effect.gen(function* () {
+        const scenario = "codex-inbox";
+        const threadId = ThreadId.make(`thread-${scenario}`);
+        recordInboxThread(ProjectId.make("project-codex-inbox"), threadId);
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("environment-codex-inbox"),
+          threadId,
+          providerSessionId: `provider-session-${scenario}`,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer fixture",
+          browserToolsAvailable: true,
+          tools: {
+            servers: [
+              { name: "extra", transport: { type: "stdio", command: "node", args: [], env: [] } },
+            ],
+            disabledSkills: [],
+            fingerprint: "a",
+          },
+        });
+        const nativeThreadId = "native-inbox";
+        const nativeTurnId = "turn-inbox";
+        const prompt = "What changed?";
+        const preamble = codexReplayPreamble({ nativeThreadId, nativeTurnId, prompt });
+        const lock = inboxCodexThreadParams([], undefined);
+        const requests = new Map<string, unknown>();
+        const harness = yield* makeCodexReplayHarness(
+          makeCodexReplayTranscript({
+            scenario,
+            entries: [
+              ...preamble.slice(0, 3),
+              {
+                type: "expect_outbound",
+                frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+              },
+              {
+                type: "emit_inbound",
+                frame: {
+                  id: 2,
+                  result: {
+                    config: { mcp_servers: { "local.files": { command: "node" } } },
+                    origins: {},
+                  },
+                },
+              },
+              ...preamble.slice(3).map((entry) => {
+                if (entry.type === "runtime_exit" || !Predicate.isObject(entry.frame)) return entry;
+                const frame = entry.frame;
+                const shifted =
+                  typeof frame.id === "number" ? { ...frame, id: frame.id + 1 } : frame;
+                if (frame.method === "thread/start")
+                  return {
+                    ...entry,
+                    frame: {
+                      ...shifted,
+                      params: {
+                        ...lock,
+                        config: { ...CodexAdapterV2.CODEX_THREAD_CONFIG, ...lock.config },
+                      },
+                    },
+                  };
+                if (frame.method === "turn/start" && Predicate.isObject(frame.params))
+                  return {
+                    ...entry,
+                    frame: {
+                      ...shifted,
+                      params: {
+                        ...frame.params,
+                        environments: [],
+                        sandboxPolicy: { type: "readOnly", networkAccess: false },
+                        additionalContext: {
+                          t3_memory_01: { kind: "application", value: "Keep it brief." },
+                        },
+                      },
+                    },
+                  };
+                return { ...entry, frame: shifted };
+              }),
+              {
+                type: "emit_inbound",
+                frame: {
+                  id: 91,
+                  method: "execCommandApproval",
+                  params: {
+                    callId: "command",
+                    conversationId: nativeThreadId,
+                    command: ["pwd"],
+                    cwd: "/workspace",
+                    parsedCmd: [],
+                  },
+                },
+              },
+              { type: "expect_outbound", frame: { id: 91, result: { decision: "abort" } } },
+              {
+                type: "emit_inbound",
+                frame: {
+                  id: 92,
+                  method: "applyPatchApproval",
+                  params: { callId: "patch", conversationId: nativeThreadId, fileChanges: {} },
+                },
+              },
+              { type: "expect_outbound", frame: { id: 92, result: { decision: "abort" } } },
+              {
+                type: "emit_inbound",
+                frame: {
+                  method: "turn/completed",
+                  params: {
+                    threadId: nativeThreadId,
+                    turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+                  },
+                },
+              },
+            ],
+          }),
+          () => Effect.void,
+          (method, params) =>
+            Effect.sync(() => {
+              requests.set(method, params);
+            }),
+        );
+        const turn = makeCodexTestTurnInput({
+          threadId,
+          providerThread: harness.providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("inbox-attempt"),
+          text: prompt,
+        });
+        yield* harness.runtime.startTurn({
+          ...turn,
+          memory: "Keep it brief.",
+          skillInstructions: "Unrelated skill",
+          runtimePolicy: { ...turn.runtimePolicy, interactionMode: "plan" },
+        });
+        yield* harness.firstTerminal;
+        assert.deepInclude(requests.get("thread/start"), {
+          baseInstructions: INBOX_AGENT_INSTRUCTIONS,
+          sandbox: "read-only",
+          approvalPolicy: "never",
+        });
+        const start = requests.get("thread/start");
+        if (
+          !Predicate.hasProperty(start, "config") ||
+          !Predicate.hasProperty(start.config, "mcp_servers")
+        )
+          return assert.fail("Missing Inbox MCP config");
+        assert.deepEqual(start.config.mcp_servers, {
+          "local.files": { enabled: false },
+          "t3-code": {
+            enabled: true,
+            required: true,
+            url: "http://127.0.0.1:43123/mcp",
+            http_headers: { Authorization: "Bearer fixture" },
+            enabled_tools: LOCKED_AGENT_TOOL_NAMES.inbox,
+            omit_tools_from: ["code_mode", "deferred"],
+            tool_timeout_sec: 3900,
+          },
+        });
+        assert.deepInclude(requests.get("turn/start"), {
+          approvalPolicy: "never",
+          environments: [],
+          sandboxPolicy: { type: "readOnly", networkAccess: false },
+        });
       }).pipe(
         Effect.scoped,
         Effect.provide(

@@ -52,7 +52,7 @@ const voice = {
 
 const toCodex = {
   type: "thread.model-selection.set",
-  modelSelection: { instanceId: codex, model: "gpt-5" },
+  modelSelection: { instanceId: codex, model: "gpt-6.3-astra" },
 };
 const toAntigravity = {
   type: "thread.model-selection.set",
@@ -80,10 +80,20 @@ it("allows an Inbox thread to switch between supported locked-agent providers an
       inbox,
     ),
   ).toBeNull();
-  expect(lockedAgentRefusal(toCodex, inbox, CODEX_DRIVER)).toContain("supported provider");
+  expect(lockedAgentRefusal(toCodex, inbox, CODEX_DRIVER)).toBeNull();
   expect(lockedAgentRefusal(toCodex, inbox, null)).toContain("supported provider");
   expect(lockedAgentRefusal(toCodex, inbox)).toContain("supported provider");
-  expect(lockedAgentRefusal(toCodex, inboxOnAntigravity, CODEX_DRIVER)).toContain(
+  expect(lockedAgentRefusal(toCodex, inboxOnAntigravity, CODEX_DRIVER)).toBeNull();
+  const onCodex = { ...inbox, providerInstanceId: codex };
+  expect(lockedAgentRefusal(toAntigravity, onCodex, ANTIGRAVITY_DRIVER)).toBeNull();
+  expect(
+    lockedAgentRefusal(
+      { type: "message.dispatch", modelSelection: toCodex.modelSelection },
+      inboxOnAntigravity,
+      CODEX_DRIVER,
+    ),
+  ).toBeNull();
+  expect(lockedAgentRefusal(toClaudeWork, onCodex, ProviderDriverKind.make("cursor"))).toContain(
     "supported provider",
   );
   expect(lockedAgentRefusal({ type: "thread.runtime-mode.set" }, inbox)).toBeNull();
@@ -134,25 +144,21 @@ it.effect("resolves the target driver from the adapter registry in lockedAgentCo
     expect(yield* lockedAgentCommandRefusal(toCodex, chat, adapters)).toBeNull();
     expect(lookedUp).toEqual([]);
 
-    // Switching Inbox between Claude and Antigravity is allowed.
     expect(yield* lockedAgentCommandRefusal(toAntigravity, inbox, adapters)).toBeNull();
     expect(yield* lockedAgentCommandRefusal(toClaude, inboxOnAntigravity, adapters)).toBeNull();
     expect(yield* lockedAgentCommandRefusal(toClaudeWork, inbox, adapters)).toBeNull();
 
-    // Switching Inbox to Codex or an unregistered instance is refused, including via queued-run.edit.
-    expect(yield* lockedAgentCommandRefusal(toCodex, inbox, adapters)).toContain(
-      "supported provider",
-    );
+    expect(yield* lockedAgentCommandRefusal(toCodex, inboxOnAntigravity, adapters)).toBeNull();
     expect(
       yield* lockedAgentCommandRefusal(
         {
           type: "queued-run.edit",
-          modelSelection: { instanceId: codex, model: "gpt-5" },
+          modelSelection: toCodex.modelSelection,
         },
-        inbox,
+        inboxOnAntigravity,
         adapters,
       ),
-    ).toContain("supported provider");
+    ).toBeNull();
     expect(
       yield* lockedAgentCommandRefusal(
         {
@@ -199,7 +205,7 @@ it("leaves every other thread's commands alone", () => {
   expect(lockedAgentMessage(command, chat)).toBe(command);
 });
 
-it("selects usable providers by kind: Claude then Antigravity for Inbox, Claude only for voice", () => {
+it("selects usable providers by kind: Claude then Antigravity then Codex for Inbox, Claude only for voice", () => {
   const provider = (
     driver: ProviderDriverKind,
     instanceId: ProviderInstanceId,
@@ -227,7 +233,7 @@ it("selects usable providers by kind: Claude then Antigravity for Inbox, Claude 
     lockedAgentProviders([usableCodex, usableAg, usableClaudeWork, usableClaude], "inbox").map(
       (entry) => entry.instanceId,
     ),
-  ).toEqual([claude, claudeWork, antigravity]);
+  ).toEqual([claude, claudeWork, antigravity, codex]);
   expect(lockedAgentProvider([usableCodex, usableAg, signedOutClaude], "inbox")?.instanceId).toBe(
     antigravity,
   );

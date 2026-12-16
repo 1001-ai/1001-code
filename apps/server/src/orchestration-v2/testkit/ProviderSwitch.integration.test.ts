@@ -39,6 +39,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 
+import { recordInboxThread } from "../../inboxAgent/inboxAgentThreads.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import {
   ClaudeAgentSdkQueryRunnerError,
@@ -643,6 +644,103 @@ function failInlineDeliveryWrite(eventSink: EventSink.EventSinkV2Shape) {
 }
 
 describe("orchestration v2 provider switching", () => {
+  it.live("hands the same Inbox from Antigravity to Codex and back with its conversation", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const inboxId = ThreadId.make("inbox-provider-switch");
+        const inboxProject = ProjectId.make("project-inbox-provider-switch");
+        const cwd = yield* checkpointWorkspace("inbox-provider-switch");
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
+        const neon = { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini-4-neon" };
+        const astra = { instanceId: CODEX_MODEL_SELECTION.instanceId, model: "gpt-6.3-astra" };
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: neon.instanceId,
+            driver: ProviderDriverKind.make("antigravity"),
+            capabilities: AcpProviderCapabilitiesV2,
+            modelSelection: neon,
+            capturedTurns,
+            responseByRunOrdinal: { 1: "The marker is violet." },
+          }),
+          makeTestAdapter({
+            instanceId: astra.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: astra,
+            capturedTurns,
+            injectedHistory,
+            responseByRunOrdinal: { 2: "The status is green." },
+          }),
+        ]);
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("inbox-create"),
+            threadId: inboxId,
+            projectId: inboxProject,
+            title: "Inbox",
+            createdBy: "system",
+            creationSource: "server",
+            modelSelection: neon,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          recordInboxThread(inboxProject, inboxId);
+          const send = Effect.fn("send")(function* (key: string, text: string) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              commandId: CommandId.make(key),
+              threadId: inboxId,
+              messageId: MessageId.make(key),
+              createdBy: "user",
+              creationSource: "web",
+              text,
+              attachments: [],
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            const projection = yield* waitForIdle(inboxId);
+            assert.equal(projection.runs.at(-1)?.status, "completed");
+            assert.equal(projection.thread.title, "Inbox");
+          });
+          const select = (modelSelection: ModelSelection) =>
+            orchestrator.dispatch({
+              type: "thread.model-selection.set",
+              commandId: CommandId.make("pick-" + modelSelection.model),
+              threadId: inboxId,
+              modelSelection,
+            });
+          yield* send("source", "Remember the marker.");
+          yield* select(astra);
+          yield* send("target", "Report the status.");
+          const history = yield* encodeJson(yield* Ref.get(injectedHistory));
+          assert.include(history, "Remember the marker.");
+          assert.include(history, "The marker is violet.");
+          yield* select(neon);
+          yield* send("return", "Continue.");
+          const turns = yield* Ref.get(capturedTurns);
+          assert.deepEqual(
+            turns.map((turn) => turn.modelSelection.model),
+            [neon.model, astra.model, neon.model],
+          );
+          assert.include(turns.at(-1)!.text, "The status is green.");
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "inbox-provider-switch", runtimePolicyOverride: { cwd } },
+              registry,
+            ),
+          ),
+        );
+      }),
+    ),
+  );
+
   it.live.each([
     { failOpenSession: true, rollback: "replaces_native_thread", native: false },
     { failOpenSession: false, rollback: "replaces_native_thread", native: false },

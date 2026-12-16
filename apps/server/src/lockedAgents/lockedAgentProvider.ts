@@ -19,7 +19,7 @@ export function isUsableProvider(provider: ServerProvider): boolean {
 /**
  * Every usable provider that can run a locked agent of `kind`, ordered by `LOCKED_AGENT_DRIVERS`
  * preference and, within each driver, its default instance first. Only adapters with an equivalent
- * tool lock (`lockedAgentClaudeLock.ts`, `lockedAgentAntigravityLock.ts`) belong in that list.
+ * tool lock belong in that list.
  */
 export function lockedAgentProviders(
   providers: ReadonlyArray<ServerProvider>,

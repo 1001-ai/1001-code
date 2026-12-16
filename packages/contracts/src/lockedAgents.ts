@@ -17,6 +17,7 @@ import {
 export type LockedAgentKind = "voice" | "inbox";
 
 const CLAUDE_DRIVER = ProviderDriverKind.make("claudeAgent");
+const CODEX_DRIVER = ProviderDriverKind.make("codex");
 const ANTIGRAVITY_DRIVER = ProviderDriverKind.make("antigravity");
 
 /**
@@ -27,7 +28,7 @@ export const LOCKED_AGENT_DRIVERS: Readonly<
   Record<LockedAgentKind, ReadonlyArray<ProviderDriverKind>>
 > = {
   voice: [CLAUDE_DRIVER],
-  inbox: [CLAUDE_DRIVER, ANTIGRAVITY_DRIVER],
+  inbox: [CLAUDE_DRIVER, ANTIGRAVITY_DRIVER, CODEX_DRIVER],
 };
 
 /** Whether a locked agent of this kind may run on the given provider driver. */
