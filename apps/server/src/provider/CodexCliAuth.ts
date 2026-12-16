@@ -39,6 +39,7 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   readonly instanceId: ProviderInstanceId;
   /** Instances that share this key share one Codex home, so one sign-in affects all of them. */
   readonly credentialKey: string;
+  readonly isolateOnLogout?: Effect.Effect<void, ProviderSetupError> | undefined;
   readonly launch: {
     readonly binaryPath: string;
     readonly homePath?: string | undefined;
@@ -187,10 +188,13 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* confirm(client, context);
   });
 
+  // Settings reloads the driver asynchronously. Never start a new login on the retiring home.
+  let isolated = false;
   const authenticate = Effect.fn("CodexCliAuth.authenticate")(function* (
     methodId: string,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
+    if (isolated) return yield* failure("start", "Codex is switching logins. Try again.");
     const client = yield* openClient("start");
     if (methodId === "apiKey") return yield* signInWithApiKey(client, context);
     return yield* signInWithChatGpt(client, context);
@@ -222,6 +226,13 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     methods: Effect.succeed(METHODS),
     defaultMethodId: "chatgpt",
     authenticate,
-    logout,
+    logout: options.isolateOnLogout
+      ? options.isolateOnLogout.pipe(
+          Effect.map(() => {
+            isolated = true;
+            return "Signed out of Codex.";
+          }),
+        )
+      : logout,
   });
 });
