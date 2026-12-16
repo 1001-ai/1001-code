@@ -1022,7 +1022,14 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
                 lifecycleEvents.push(`spawn:${spawnIndex}`);
                 yield* Scope.addFinalizer(
                   yield* Scope.Scope,
-                  Effect.sync(() => {
+                  Effect.gen(function* () {
+                    // The writer can report termination while its runtime scope is closing.
+                    yield* input.onTermination(
+                      new EffectAcpErrors.AcpTransportError({
+                        detail: "writer closed",
+                        cause: undefined,
+                      }),
+                    );
                     lifecycleEvents.push(`close:${spawnIndex}`);
                   }),
                 );

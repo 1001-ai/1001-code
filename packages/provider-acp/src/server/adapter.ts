@@ -10189,6 +10189,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* wireAcpRuntimeHandlers(runtime, yield* Ref.get(runtimeCallbackGeneration));
         });
 
+        // The writer's termination callback takes runtimeCallbackPermit. Retire the generation
+        // under the permit, then release it before closing the scope that waits for that writer.
+        const closeReplacedRuntime = (scope: Scope.Closeable | undefined) =>
+          scope === undefined
+            ? Effect.void
+            : Scope.close(scope, Exit.void).pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logError("failed to close replaced ACP runtime scope", { driver, cause }),
+                ),
+              );
+
         const startReplacementAcpRuntime = Effect.fnUntraced(function* (
           threadId: ThreadId | null,
           commitSessionState: (
@@ -10365,25 +10376,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     yield* Ref.set(loadingSessionId, null);
                   }
                   yield* cancelPendingRuntimeRequests();
-                  if (previousScope !== undefined) {
-                    yield* Scope.close(previousScope, Exit.void).pipe(
-                      Effect.catchCause((cause) =>
-                        Effect.logError("failed to close replaced ACP runtime scope", {
-                          driver,
-                          cause,
-                        }),
-                      ),
-                    );
-                  }
                 }),
               ),
             )
             .pipe(
-              Effect.onError(() =>
+              Effect.ensuring(
                 Ref.get(candidateLifecycle).pipe(
                   Effect.flatMap((lifecycle) =>
                     lifecycle._tag === "Committed"
-                      ? Effect.void
+                      ? closeReplacedRuntime(previousScope)
                       : Scope.close(replacementScope, Exit.void).pipe(Effect.ignore),
                   ),
                 ),
@@ -12082,36 +12083,29 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               needsRestart || currentSession === sessionId || runtimeBoundSessionId === sessionId;
             if (closeFirst) {
               // Stop can request a restart while the old process is still sending updates.
-              yield* runtimeCallbackPermit.withPermit(
-                Effect.uninterruptible(
-                  Effect.gen(function* () {
-                    yield* awaitAdmittedNativeResponses;
-                    if (switching) yield* guardSessionReplacement;
-                    yield* quarantineNativeTransportAtGeneration(
-                      yield* Ref.get(runtimeCallbackGeneration),
-                    );
-                    yield* advanceRuntimeCallbackGeneration;
-                    yield* cancelPendingRuntimeRequests();
-                    const previousScope = runtimeScope;
-                    runtimeScope = undefined;
-                    runtimeMcpBridge = undefined;
-                    runtimeBoundSessionId = null;
-                    yield* Ref.set(loadingSessionId, null);
-                    snapshotLoadedForSessionId = null;
-                    yield* Ref.set(runtimeRestartRequired, true);
-                    if (previousScope !== undefined) {
-                      yield* Scope.close(previousScope, Exit.void).pipe(
-                        Effect.catchCause((cause) =>
-                          Effect.logError("failed to close ACP runtime before replacement", {
-                            driver,
-                            cause,
-                          }),
-                        ),
+              let retiredScope: Scope.Closeable | undefined;
+              yield* runtimeCallbackPermit
+                .withPermit(
+                  Effect.uninterruptible(
+                    Effect.gen(function* () {
+                      yield* awaitAdmittedNativeResponses;
+                      if (switching) yield* guardSessionReplacement;
+                      yield* quarantineNativeTransportAtGeneration(
+                        yield* Ref.get(runtimeCallbackGeneration),
                       );
-                    }
-                  }),
-                ),
-              );
+                      yield* advanceRuntimeCallbackGeneration;
+                      yield* cancelPendingRuntimeRequests();
+                      retiredScope = runtimeScope;
+                      runtimeScope = undefined;
+                      runtimeMcpBridge = undefined;
+                      runtimeBoundSessionId = null;
+                      yield* Ref.set(loadingSessionId, null);
+                      snapshotLoadedForSessionId = null;
+                      yield* Ref.set(runtimeRestartRequired, true);
+                    }),
+                  ),
+                )
+                .pipe(Effect.ensuring(Effect.suspend(() => closeReplacedRuntime(retiredScope))));
             }
             // Stage session/load notifications until the previous session state has been cleared.
             prepareTerminalEnvironment(yield* readMcpContext(threadId), sessionId);
