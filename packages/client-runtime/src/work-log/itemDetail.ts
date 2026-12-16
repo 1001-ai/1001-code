@@ -396,6 +396,24 @@ function numberedFileReadLines(lines: ReadonlyArray<string>, prefix: RegExp, sta
 const COLON_READ_LINE = /^ *(\d+): ?(.*)$/s;
 const TAB_READ_LINE = /^ *(\d+) *\t(.*)$/s;
 
+function fileReadContinuation(raw: string) {
+  // Check the closing tag once instead of rescanning the entire reminder at every candidate.
+  const text = raw.replace(/\r?\n$|\r$/, "");
+  const hasReminder = text.endsWith("</system-reminder>");
+  const candidates =
+    /\r?\n\r?\n(?:\[(?:Showing lines (\d+)-\d+ of \d+(?: \([^)\r\n]*\))?\.|\d+ more lines in file\.) Use offset=\d+ to continue\.\]$|\((?:Output capped at [^)\r\n]+\. )?Showing lines (\d+)-\d+(?: of \d+)?\. Use offset=\d+ to continue\.\)(?=$|\r?\n\r?\n<system-reminder>))/g;
+  for (const match of text.matchAll(candidates)) {
+    if (!hasReminder && match.index + match[0].length !== text.length) continue;
+    return {
+      index: match.index,
+      note: text.slice(match.index).trimStart(),
+      startLine: match[1],
+      numbered: match[2] !== undefined,
+    };
+  }
+  return null;
+}
+
 export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt | null {
   if (item.type !== "dynamic_tool" || item.status !== "completed" || item.outputOmitted) {
     return null;
@@ -509,11 +527,8 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
   if (!path) return null;
 
   const eof = /\r?\n\r?\n\(End of file - total (\d+) lines\)([\s\S]*)$/.exec(raw);
-  const continuation =
-    /\r?\n\r?\n(\[(?:Showing lines (\d+)-\d+ of \d+(?: \([^)\r\n]*\))?\.|\d+ more lines in file\.) Use offset=\d+ to continue\.\]|\((?:Output capped at [^)\r\n]+\. )?Showing lines (\d+)-\d+(?: of \d+)?\. Use offset=\d+ to continue\.\)(?:\r?\n\r?\n<system-reminder>[\s\S]*<\/system-reminder>)?)\r?\n?$/.exec(
-      raw,
-    );
-  const note = continuation?.[1] ?? eof?.[2]?.trim();
+  const continuation = fileReadContinuation(raw);
+  const note = continuation?.note ?? eof?.[2]?.trim();
   const text = splitFileReadLines(raw.slice(0, eof?.index ?? continuation?.index));
   if (!text) return null;
 
@@ -523,7 +538,7 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
     typeof input?.filePath === "string";
   const prefix =
     eof ||
-    continuation?.[3] ||
+    continuation?.numbered ||
     openCodeRead ||
     typeof input?.Path === "string" ||
     typeof input?.AbsolutePath === "string" ||
@@ -532,7 +547,7 @@ export function fileReadExcerpt(item: OrchestrationV2TurnItem): FileReadExcerpt 
       : item.toolName === "Read" && typeof input?.file_path === "string"
         ? TAB_READ_LINE
         : undefined;
-  const first = Number(prefix?.exec(text[0] ?? "")?.[1] ?? continuation?.[2] ?? start);
+  const first = Number(prefix?.exec(text[0] ?? "")?.[1] ?? continuation?.startLine ?? start);
   const numbered = prefix ? numberedFileReadLines(text, prefix, first) : null;
   const lines = numbered ?? text;
   const partial =
