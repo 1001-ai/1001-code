@@ -4,6 +4,7 @@ import {
   MessageId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
   TurnItemId,
   inboxAgentDigestOf,
@@ -141,6 +142,27 @@ it.effect(
       expect(inboxAgentDigestOf(chatCommand!.context)).toBeNull();
     }).pipe(Effect.provide(layerIntake)),
 );
+
+it("strips a client-supplied sending run from a message", () => {
+  const stamped = ThreadManagementService.withCreationProvenance(
+    {
+      type: "message.dispatch",
+      commandId: CommandId.make("cmd-client-send"),
+      threadId: ThreadId.make("thread-target"),
+      messageId: MessageId.make("msg-client-send"),
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: ThreadId.make("thread-other"),
+      senderRunId: RunId.make("run-other"),
+      text: "Message",
+      attachments: [],
+      dispatchMode: { type: "queue_after_active" },
+    },
+    { createdBy: "user", creationSource: "web" },
+  );
+  expect(stamped).toMatchObject({ createdBy: "user", creationSource: "web" });
+  expect(stamped).not.toHaveProperty("senderRunId");
+});
 
 it("ThreadManagementService.withCreationProvenance strips voiceAgentOf from client thread.create commands", () => {
   const command: OrchestrationV2Command = {

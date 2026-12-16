@@ -10,7 +10,7 @@ import {
   NodeId,
   ProjectId,
   ProviderInstanceId,
-  type RunId,
+  RunId,
   ScheduledTaskUpsertInput,
   ThreadId,
   type OrchestrationV2DomainEvent,
@@ -826,6 +826,7 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
         const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make("thread:unread-steer");
         const steerId = MessageId.make("steer");
+        const senderRunId = RunId.make("run:steer-sender");
         const watch = (predicate: (event: OrchestrationV2DomainEvent) => boolean) =>
           orchestrator.streamDomainEvents.pipe(
             Stream.filter(predicate),
@@ -913,8 +914,14 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
             attachments: [],
             ...(model === undefined ? {} : { modelSelection: { ...modelSelection, model } }),
             dispatchMode,
-            createdBy: "user",
-            creationSource: "web",
+            ...(id === steerId && outcome === "Claude cancels it twice"
+              ? {
+                  createdBy: "agent" as const,
+                  creationSource: "mcp" as const,
+                  senderThreadId: ThreadId.make("thread:steer-sender"),
+                  senderRunId,
+                }
+              : { createdBy: "user" as const, creationSource: "web" as const }),
           });
         yield* send("first", { type: "start_immediately" });
         yield* worker.drain();
@@ -991,6 +998,10 @@ it.effect.each(["Claude cancels it twice", "the Claude process exits"] as const)
           assert.equal(offers.length, 5);
           assert.equal(offers[4]?.priority, undefined);
           assert.include(offeredText(offers[4]), "Message steer");
+          const delivered = (yield* orchestrator.getThreadProjection(threadId)).messages.find(
+            (message) => message.id === steerId,
+          );
+          assert.equal(delivered?.senderRunId, senderRunId);
           return;
         }
 
