@@ -672,6 +672,13 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 - **On conflict:** none expected. If upstream renames `TimelineMinimap` or `useLocalStorage`, follow it.
 - **Check:** `vp test run src/components/chat/TimelineMomentCards.browser.test.tsx` (from `apps/web`) passes.
 
+### Parse file-read notes and render copied text without repeated rewriting
+
+- **Where:** `packages/client-runtime/src/work-log/itemDetail.ts` checks the reminder suffix once. `apps/web/src/components/pullRequest/pullRequestDetail.logic.ts` skips leading comment markers only to decide visibility. `apps/web/src/components/chat/ChatMarkdownMedia.tsx` escapes backslashes and punctuation together. `packages/shared/src/htmlRender.ts` uses `scriptLiteral` for JSON values in inline scripts.
+- **Why:** Repeated continuation headers can make scanning a long tool result quadratic. Visible comments must keep their Markdown, pasted images must retain literal punctuation and an embedded less-than sign must stay inside the JavaScript string.
+- **On conflict:** Keep upstream formats and bridge messages. Drop each adjustment once upstream handles that boundary equivalently.
+- **Check:** Run the existing `itemDetail.test.ts`, `pullRequestDetail.logic.test.ts`, `ChatMarkdown.browser.test.tsx` and `htmlRender.test.ts` suites in their respective packages.
+
 ### Held tooltip test moves its trigger on pointer hover
 
 - **Where:** `apps/web/src/components/ui/tooltip.browser.test.tsx` uses `group-[:hover]:mr-24` on the badge in the held side popup test.
