@@ -1018,13 +1018,17 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
             defaultModel: Effect.undefined,
             makeRuntime: (input) =>
               Effect.gen(function* () {
+                const onTermination = input.onTermination;
+                if (onTermination === undefined) {
+                  throw new Error("Expected the runtime termination callback.");
+                }
                 const spawnIndex = ++nextSpawnIndex;
                 lifecycleEvents.push(`spawn:${spawnIndex}`);
                 yield* Scope.addFinalizer(
                   yield* Scope.Scope,
                   Effect.gen(function* () {
                     // The writer can report termination while its runtime scope is closing.
-                    yield* input.onTermination(
+                    yield* onTermination(
                       new EffectAcpErrors.AcpTransportError({
                         detail: "writer closed",
                         cause: undefined,
@@ -1039,7 +1043,7 @@ it.layer(layerUsage)("Antigravity session isolation", (it) => {
                     ? {}
                     : { resumeSessionId: input.resumeSessionId }),
                 });
-                terminateCurrent = input.onTermination;
+                terminateCurrent = onTermination;
                 return yield* makeAntigravityAcpRuntime({
                   ...input,
                   childProcessSpawner,
