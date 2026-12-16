@@ -111,6 +111,7 @@ export const layer = McpToolAccess.toLayer(
               commandId,
               messageId,
               ...(caller === undefined ? {} : { senderThreadId: caller.id }),
+              ...(caller?.activeRunId ? { senderRunId: caller.activeRunId } : {}),
               text: input.message ?? "",
               attachments,
               mode: "auto",

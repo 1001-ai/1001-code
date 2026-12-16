@@ -3637,6 +3637,7 @@ const make = Effect.gen(function* () {
                   ? undefined
                   : {
                       senderThreadId: scope.thread.threadId,
+                      senderRunId: parentRun.id,
                       messageId: stableMessageId({
                         scope,
                         requestKey: key,
@@ -4022,6 +4023,7 @@ const make = Effect.gen(function* () {
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
       const mode = input.mode ?? "auto";
+      const senderRun = parent && ThreadManagementService.latestActiveRun(parent);
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({
         scope,
@@ -4038,6 +4040,7 @@ const make = Effect.gen(function* () {
           }),
           threadId: input.threadId,
           ...(parent === undefined ? {} : { senderThreadId: parent.thread.id }),
+          ...(senderRun === undefined ? {} : { senderRunId: senderRun.id }),
           // A linked environment's agent has no thread here; the link names it.
           ...(parent === undefined && scope.client?.senderThread !== undefined
             ? { linkedSender: scope.client.senderThread }
