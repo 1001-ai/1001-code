@@ -70,6 +70,7 @@ import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
 import { VcsStatusBroadcaster } from "../vcs/VcsStatusBroadcaster.ts";
 import * as VoiceAgent from "../voiceAgent/VoiceAgent.ts";
 import { voiceAgentThread } from "../voiceAgent/voiceAgentThread.ts";
+import { PreMergeVerification } from "../workflows/verification.ts";
 import { Workflows } from "../workflows/Workflows.ts";
 import { TaskFolders } from "../workspace/TaskFolders.ts";
 import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
@@ -296,6 +297,7 @@ it.effect(
               Layer.mock(ThreadSearch)({}),
               ThreadViewers.layer,
               Layer.mock(VcsStatusBroadcaster)({}),
+              Layer.mock(PreMergeVerification)({}),
               Layer.mock(Workflows)({}),
               Layer.mock(WorkspaceFolders)({}),
               ServerSettings.layerTest(),

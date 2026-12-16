@@ -36,6 +36,7 @@ import {
 import { issueReference, noteReference, pullRequestReference } from "./runReferences.ts";
 import { isProjectPath } from "./WorkflowAgents.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
+import { AUTO_MERGE_REFUSAL, PreMergeVerification } from "./verification.ts";
 
 export class WorkflowForgeError extends Schema.TaggedError<WorkflowForgeError>()(
   "WorkflowForgeError",
@@ -361,6 +362,7 @@ export const unavailable = WorkflowForge.of({
 export const layer = Layer.effect(
   WorkflowForge,
   Effect.gen(function* () {
+    const verification = yield* PreMergeVerification;
     const issues = yield* IssueService.IssueService;
     const pullRequests = yield* PullRequestService.PullRequestService;
     const projects = yield* ProjectService.ProjectService;
@@ -603,10 +605,21 @@ export const layer = Layer.effect(
         }),
         act: Effect.fn("WorkflowForge.pullRequests.act")(function* (pullRequest, action, options) {
           const ref = yield* pullRequestRef(pullRequest);
+          if (action === "enable-auto-merge")
+            return yield* new WorkflowForgeError({ reason: AUTO_MERGE_REFUSAL });
+          const expectedHeadSha =
+            action === "merge"
+              ? yield* verification
+                  .requirePass(ref)
+                  .pipe(
+                    Effect.mapError((error) => new WorkflowForgeError({ reason: error.problem })),
+                  )
+              : undefined;
           yield* pullRequests
             .runAction({
               ...ref,
               action,
+              ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
               ...(options?.mergeMethod === undefined ? {} : { mergeMethod: options.mergeMethod }),
             })
             .pipe(

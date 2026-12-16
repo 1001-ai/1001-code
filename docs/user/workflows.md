@@ -8,6 +8,16 @@ Use a **scheduled task** for a single prompt on a timer or webhook; use a **work
 
 Turn on **Settings → Labs → Workflows** on the server that will run them (or set `"workflowsEnabled": true` in `~/.t3/userdata/settings.json` on headless servers). Existing runs pause while disabled and resume when re-enabled.
 
+## Verify a pull request before merging
+
+With Workflows enabled, agent and workflow merges require a passing **pre-merge-verification** run for the current PR head and base. People can still merge directly. Agent auto-merge is unavailable because a later push could change what gets merged.
+
+Use this on trusted projects where both branches are on the project's Git remote. Enable GPT-6.3 Astra (Codex) for implementation and Gemini 4 Neon (Antigravity) for independent verification. The verifier uses a disposable checkout of the proposed merge on the server. It can run commands and inspect the application, and may need your approval. The checkout protects your working files but shares the host's permissions.
+
+Ask the implementation agent to run targeted checks and verify the PR. It submits its commands and results with `pull_request_verify`. Follow the run in **Workflows**. The owner receives a notification and can read the report with the same tool. Findings include reproduction steps, impact and a suggested fix. After a push or a change to the base, verify again. Each open layer in a stack needs its own pass.
+
+After three unsuccessful attempts, open **Workflows → Needs you**. Explain how to proceed, for example by handing off the work, splitting it into tasks or consulting another project. Your direction starts a new set of attempts. A fresh pass is still required. Cancelling an unfinished check or replacing an outdated run does not use an attempt.
+
 ## Create a workflow
 
 Place `.ts` files in `~/.t3/workflows/` (or the path in `T3CODE_WORKFLOWS`). The server watches the folder and hot-reloads valid edits.

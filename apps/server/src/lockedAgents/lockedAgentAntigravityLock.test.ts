@@ -111,6 +111,32 @@ const fullAccess = (): RuntimeInput => ({
   },
 });
 
+it("keeps supervised test and inspection tools for a verifier without edits, delegation or extra servers", () => {
+  const locked = lockAntigravityRuntimeInputForLockedAgent(
+    fullAccess(),
+    ThreadId.make("workflow:verify:run"),
+  );
+  expect(locked.clientCapabilities?.fs).toEqual({ readTextFile: true, writeTextFile: false });
+  expect(locked.clientCapabilities?.terminal).toBe(true);
+  expect(locked.additionalDirectories).toBeUndefined();
+  expect(locked.extraRoots).toBeUndefined();
+  expect(locked.processEnvironment).not.toHaveProperty("T3_ACP_MCP_AUTHORIZATION");
+  expect(locked.mcpServers?.map((server) => server.name)).toEqual(["t3-code"]);
+  expect(locked.sessionMeta?.({ protocolVersion: 1 })).toEqual({
+    antigravity: {
+      enabledTools: [
+        "run_command",
+        "view_file",
+        "read_file",
+        "list_directory",
+        "search_directory",
+        "find_file",
+      ],
+      eagerMcpServers: ["t3-code"],
+    },
+  });
+});
+
 it("gives an Inbox thread its own tools, no shell/file tools or extra MCP servers, and Inbox instructions with project memory", () => {
   const unlocked = fullAccess();
   // The premise: without the lock this session could read files and talk to other MCP servers.

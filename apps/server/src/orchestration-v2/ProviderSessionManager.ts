@@ -66,6 +66,7 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
 import { agentTools, resolveAgentTools } from "../mcp/resolveAgentTools.ts";
+import { isVerifier } from "../workflows/verification.ts";
 import {
   environmentReferenceNames,
   expandEnvironmentReferences,
@@ -507,6 +508,8 @@ export const layerWithOptions = (
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
       )(function* (threadId: ThreadId, tools: McpProviderSessionTools) {
+        if (isVerifier(threadId))
+          return agentTools([], tools.disabledSkills, tools.disabledAgentMcpServers);
         const names = environmentReferenceNames(tools.servers);
         if (names.length === 0) return tools;
         const environment = yield* HostProcess.Environment;

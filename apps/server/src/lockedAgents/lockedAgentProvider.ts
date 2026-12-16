@@ -5,7 +5,7 @@ import {
   defaultInstanceIdForDriver,
 } from "@t3tools/contracts";
 
-function isUsableProvider(provider: ServerProvider): boolean {
+export function isUsableProvider(provider: ServerProvider): boolean {
   return (
     provider.enabled &&
     provider.installed &&

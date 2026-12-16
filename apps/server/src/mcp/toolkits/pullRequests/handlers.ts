@@ -27,6 +27,7 @@ import * as Base64Url from "effect/encoding/Base64Url";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type { Tool } from "effect/ai";
 
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
@@ -52,6 +53,12 @@ import {
 import * as ServerSettings from "../../../serverSettings.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
+import {
+  AUTO_MERGE_REFUSAL,
+  PreMergeVerification,
+  VERIFICATION_REQUIRED,
+  VERIFIER_MODES,
+} from "../../../workflows/verification.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -379,6 +386,7 @@ const make = Effect.gen(function* () {
   const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
   const watches = yield* PullRequestWatchService.PullRequestWatchService;
   const pullRequests = yield* PullRequestService.PullRequestService;
+  const verification = yield* PreMergeVerification;
   const git = yield* GitManager.GitManager;
   const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -387,8 +395,8 @@ const make = Effect.gen(function* () {
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
   // The administrator's limit, fixed for the server's life as it is where turns start.
-  const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
-    ?.maxRuntimeMode;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const maxRuntimeMode = settings.managedPolicy?.limits?.maxRuntimeMode;
 
   const commandId = (tag: string, threadId: ThreadId) =>
     random.uuidV4().pipe(
@@ -854,6 +862,31 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  const verify = Effect.fn("PullRequestsToolkit.verify")(function* (
+    input: Tool.Parameters<typeof PullRequestsToolkit.tools.pull_request_verify>,
+  ) {
+    const { thread, ref } = yield* locate(input);
+    const caller = (yield* McpInvocationContext.McpInvocationContext).thread;
+    if (
+      !caller ||
+      !(yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled
+    ) {
+      return yield* new PullRequestForgeError({
+        detail: "Enable Workflows in Settings → Labs and verify from the owning thread.",
+      });
+    }
+    return yield* verification
+      .verify({ ...input, ref, owner: thread.id, caller: caller.providerInstanceId })
+      .pipe(Effect.mapError(forgeFailure));
+  });
+
+  const nextAfterLink = (thread: OrchestrationV2ThreadShell) =>
+    thread.lineage.relationshipToParent === "subagent"
+      ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
+      : McpInvocationContext.verificationEnabled()
+        ? { next: VERIFICATION_REQUIRED }
+        : {};
+
   const linkToThread = Effect.fn("PullRequestsToolkit.linkToThread")(function* (
     thread: OrchestrationV2ThreadShell,
     target: ResolvedTarget,
@@ -883,10 +916,7 @@ const make = Effect.gen(function* () {
     link_pull_request: writesThread((input) =>
       Effect.gen(function* () {
         const thread = yield* requireThread(PullRequestLinkFailedError, input.threadId);
-        const next =
-          thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {};
+        const next = nextAfterLink(thread);
         const project = yield* projectOf(thread, PullRequestLinkFailedError);
         const target = yield* resolveTarget(input, project);
         const existing = threadPullRequestsOf(thread).find((link) =>
@@ -956,9 +986,7 @@ const make = Effect.gen(function* () {
           alreadyLinked: byRepository(alreadyLinked),
           linkedCount: targets.length,
           ...(invalidUrls.length > 0 ? { invalidUrls } : {}),
-          ...(thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {}),
+          ...nextAfterLink(thread),
         };
       }),
     ),
@@ -1335,9 +1363,7 @@ const make = Effect.gen(function* () {
           headBranch: created.headBranch,
           created: created.status === "created",
           ...(notes.length === 0 ? {} : { note: notes.join(" ") }),
-          ...(thread.lineage.relationshipToParent === "subagent"
-            ? { next: CHILD_PULL_REQUEST_REPORT_NEXT }
-            : {}),
+          ...nextAfterLink(thread),
         };
       }),
     ),
@@ -1468,15 +1494,38 @@ const make = Effect.gen(function* () {
         return identityOf(target);
       }),
     ),
+    pull_request_verify: McpToolAccess.either(
+      (input) => input.checks === undefined,
+      McpToolAccess.readsAsCaller(verify),
+      McpToolAccess.startsThreads(() => VERIFIER_MODES, verify, {
+        refused: "start verification here",
+      }),
+    ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const { target, ref } = yield* locate(input);
-        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
+        const stack = input.stack === true ? yield* stackMergeScope(ref, input) : undefined;
+        let expectedHeadSha = input.expectedHeadSha;
+        if ((yield* settings.getSettings.pipe(Effect.mapError(forgeFailure))).workflowsEnabled) {
+          if (input.auto)
+            return yield* new PullRequestForgeError({
+              detail: AUTO_MERGE_REFUSAL,
+            });
+          for (const layer of stack?.expectedStackHeads ?? []) {
+            if (layer.number !== ref.number)
+              yield* verification
+                .requirePass({ ...ref, number: layer.number }, layer.headSha)
+                .pipe(Effect.mapError(forgeFailure));
+          }
+          expectedHeadSha = yield* verification
+            .requirePass(ref, input.expectedHeadSha)
+            .pipe(Effect.mapError(forgeFailure));
+        }
         yield* pullRequests
           .runAction({
             ...ref,
             action: input.auto === true ? "enable-auto-merge" : "merge",
-            expectedHeadSha: input.expectedHeadSha,
+            expectedHeadSha,
             ...(input.method === undefined ? {} : { mergeMethod: input.method }),
             ...stack,
           })

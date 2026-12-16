@@ -33,6 +33,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 
 import * as GitManager from "../../../git/GitManager.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import { ThreadManagementService } from "../../../orchestration-v2/ThreadManagementService.ts";
 import {
   type PullRequestTestThread,
   v2PullRequestThread,
@@ -42,6 +43,8 @@ import * as PullRequestWatchService from "../../../pullRequest/PullRequestWatchS
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../../../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import { PreMergeVerification, VerificationError } from "../../../workflows/verification.ts";
+import * as Workflows from "../../../workflows/Workflows.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -160,6 +163,7 @@ interface HarnessOptions {
     PullRequestOperationError
   >;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
+  readonly verification?: Partial<PreMergeVerification["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
@@ -186,6 +190,8 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       return { sequence: 1, storedEvents: [] };
     });
   const layerDependencies = Layer.mergeAll(
+    Layer.mock(PreMergeVerification)(options.verification ?? {}),
+    Workflows.layerDisabled,
     Layer.mock(PullRequestWatchService.PullRequestWatchService)({}),
     Layer.mock(ProjectService.ProjectService)({
       getShell: () => Effect.succeed(Option.fromNullishOr(project)),
@@ -237,8 +243,21 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
     }),
     Layer.succeed(SecureRandom.SecureRandom, testCrypto),
     NodeServices.layer,
-    ServerSettings.layerTest({}, options.managedPolicy),
-    McpToolAccessTestkit.liveThreadsLayer,
+    ServerSettings.layerTest(
+      { workflowsEnabled: options.verification !== undefined },
+      options.managedPolicy,
+    ),
+    options.verification === undefined
+      ? McpToolAccessTestkit.liveThreadsLayer
+      : Layer.mock(ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed(
+              McpToolAccessTestkit.liveThreadShell(id, {
+                runtimeMode: "approval-required",
+                interactionMode: thread?.interactionMode ?? "default",
+              }),
+            ),
+        }),
   );
   const toolkit = yield* PullRequestsToolkit.pipe(
     Effect.provide(
@@ -258,7 +277,10 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       Effect.map(
         (chunk) => chunk.at(-1)!.result as Tool.Success<(typeof PullRequestsToolkit.tools)[Name]>,
       ),
-      Effect.provideService(McpInvocationContext.McpInvocationContext, invocation(capabilities)),
+      Effect.provideService(McpInvocationContext.McpInvocationContext, {
+        ...invocation(capabilities),
+        workflows: options.verification !== undefined,
+      }),
       Effect.provide(layerDependencies),
     );
   return { commands, guideRequests, call };
@@ -913,6 +935,92 @@ describe("source control tools", () => {
         .call("pull_request_update", { title: "New title" })
         .pipe(Effect.flip);
       expect(error._tag).toBe("PullRequestBranchHasNoneError");
+    }),
+  );
+
+  it.effect("requires verified heads before any agent merge, including lower stack layers", () =>
+    Effect.gen(function* () {
+      const actions: Array<PullRequestActionInput> = [];
+      const verified = new Set<number>();
+      const harness = yield* makeHarness({
+        thread: branchThread,
+        verification: {
+          verify: (request) =>
+            Effect.sync(() => {
+              expect(request).toMatchObject({
+                owner: THREAD_ID,
+                caller: "codex",
+                ref: { projectId: PROJECT_ID, number: 42 },
+                expectedHeadSha: "fffffff",
+              });
+              return {
+                status: request.checks ? ("running" as const) : ("required" as const),
+                attempt: 0,
+                headSha: "f".repeat(40),
+                baseSha: "a".repeat(40),
+                next: "Run checks.",
+              };
+            }),
+          requirePass: (ref) =>
+            verified.has(ref.number)
+              ? Effect.succeed("f".repeat(40))
+              : Effect.fail(new VerificationError({ problem: `Verify PR #${ref.number} first.` })),
+        },
+        pullRequests: {
+          stack: () =>
+            Effect.succeed({
+              id: "stack",
+              number: 7,
+              url: "https://github.com/acme/example/stacks/7",
+              base: "main",
+              layers: [41, 42].map((number) => ({
+                number,
+                headBranch: `topic-${number}`,
+                headSha: "f".repeat(40),
+                state: "open" as const,
+              })),
+            }),
+          runAction: (input) => Effect.sync(() => void actions.push(input)),
+          summary: () => Effect.succeed({ state: "merged" } as never),
+        },
+      });
+      const linked = yield* harness.call("link_pull_request", {
+        url: "https://github.com/acme/example/pull/42",
+      });
+      expect(linked.next).toContain("pull_request_verify");
+      const head = { expectedHeadSha: "fffffff" };
+      const status = yield* harness.call("pull_request_verify", head);
+      expect(status.status).toBe("required");
+      const checks = [{ command: "node --test", observed: "Passed" }];
+      expect((yield* harness.call("pull_request_verify", { ...head, checks })).status).toBe(
+        "running",
+      );
+      const planner = yield* makeHarness({
+        thread: { ...branchThread, interactionMode: "plan" },
+        verification: { verify: () => Effect.succeed(status) },
+      });
+      expect(yield* planner.call("pull_request_verify", head)).toEqual(status);
+      const refused = yield* planner
+        .call("pull_request_verify", { ...head, checks })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({ code: "interaction_mode_escalation_denied" });
+      const blocked = yield* harness.call("pull_request_merge", head).pipe(Effect.flip);
+      expect(blocked.message).toContain("Verify PR #42");
+      verified.add(42);
+      const lower = yield* harness
+        .call("pull_request_merge", { ...head, stack: true })
+        .pipe(Effect.flip);
+      expect(lower.message).toContain("Verify PR #41");
+      const auto = yield* harness
+        .call("pull_request_merge", { ...head, auto: true })
+        .pipe(Effect.flip);
+      expect(auto.message).toContain("Auto-merge");
+      expect(actions).toEqual([]);
+      verified.add(41);
+      yield* harness.call("pull_request_merge", { ...head, stack: true });
+      expect(actions).toMatchObject([
+        { number: 42, expectedHeadSha: "f".repeat(40), action: "merge" },
+      ]);
     }),
   );
 

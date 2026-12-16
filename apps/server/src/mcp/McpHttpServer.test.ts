@@ -50,6 +50,8 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { PreMergeVerification } from "../workflows/verification.ts";
+import * as Workflows from "../workflows/Workflows.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -1481,6 +1483,8 @@ it.effect(
               McpToolAccessTestkit.liveThreadsLayer,
               Layer.mock(ProjectService.ProjectService)({}),
               Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+              Layer.mock(PreMergeVerification)({}),
+              Workflows.layerDisabled,
               Layer.mock(PullRequestService.PullRequestService)({
                 servesProject: (projectId) => Effect.succeed(projectId !== "project-noForgeToken"),
               }),
@@ -1597,6 +1601,8 @@ it.effect("admits an MCP request while the thread's forge lookup has not answere
             Layer.mock(ProjectService.ProjectService)({}),
             Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
             // A `gh auth token` stuck on the secret service never hands back an answer in time.
+            Layer.mock(PreMergeVerification)({}),
+            Workflows.layerDisabled,
             Layer.mock(PullRequestService.PullRequestService)({
               servesProject: () =>
                 Deferred.succeed(lookupStarted, undefined).pipe(Effect.andThen(Effect.never)),

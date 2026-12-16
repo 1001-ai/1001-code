@@ -650,6 +650,14 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 - **On conflict:** take upstream's code and put this regex back. If upstream rewrites the check or fixes the backtracking itself, drop this entry.
 - **Check:** `grep -nF 'exit code(?:\s*:\s*|\s+)' packages/shared/src/toolOutput.ts` prints one line; CI's `toolOutput.test.ts` passes.
 
+### Independent verification before agent merges
+
+- **Where** — In `apps/server/src/workflows`, `WorkflowRuntime.ts` registers the built-in, `Workflows.ts` and `WorkflowEngine.ts` reserve its start and human answer, `WorkflowAgentThreads.ts` identifies its verifier and `WorkflowForge.ts` checks scripted merges. `server.ts` and `orchestration-v2/runtimeLayer.ts` provide the shared service.
+- **Where** — `mcp/McpInvocationContext.ts` and `mcp/toolkits/pullRequests/{tools,handlers}.ts` expose the check and guard agent merges. `orchestration-v2/{ProviderSessionManager,ThreadLaunchService}.ts` exclude project integrations and setup scripts from the verifier. The link and create results explain the gate only when Workflows is enabled. `docs/user/workflows.md` covers the user flow. Update `provider/agentContextBudget.json` from the measured tool size.
+- **Why** — Agent merges need independent evidence for the actual proposed merge. Reusing the workflow journal keeps the report and the human decision across restarts without a second run store.
+- **On conflict** — Keep upstream's engine and transports. Restore the reserved built-in and the verifier's restricted launch, then require a fresh pass on every agent merge path. Leave manual merges available.
+- **Check** — Run the server tests for Workflows, VerificationCheckout, WorkflowForge, the pull request handlers, McpHttpServer and AgentContextBudget.
+
 ### Pull request links in chat show as chips with their state
 
 - **Where:** fork-only files hold the feature: `apps/web/src/components/chat/PullRequestLinkChip.tsx` (`pullRequestLinkChip`, which decides whether a link is a chip and its label, and the chip) and `chat/pullRequestLinkChip.logic.ts` with its test. Upstream files carry only the hooks, in `apps/web/src/components/ChatMarkdown.tsx`: the import, `const pullRequestChip = pullRequestLinkChip({...})` after `pullRequestPreviewTarget` in the link renderer, and `pullRequestChip ? <PullRequestLinkChip {...pullRequestChip} /> : ...` first in the anchor's content.

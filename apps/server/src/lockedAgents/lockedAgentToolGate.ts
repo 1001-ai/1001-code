@@ -14,6 +14,7 @@ import { inboxLaunchRefusal, inboxSendRefusal } from "../inboxAgent/inboxAgentSe
 import { isInboxThread } from "../inboxAgent/inboxAgentThreads.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { lockedAgentKindOf } from "./lockedAgentKind.ts";
+import { isVerifier, verifierTool } from "../workflows/verification.ts";
 
 /**
  * Whether the calling thread is a locked agent (Inbox or voice agent). Used by `McpHttpServer`'s
@@ -28,7 +29,7 @@ export const makeIsLockedAgent = Effect.gen(function* () {
   const kinds = new Map<ThreadId, LockedAgentKind | null>();
   return Effect.fnUntraced(function* (threadId: ThreadId | undefined) {
     if (threadId === undefined) return false;
-    if (isInboxThread(threadId)) return true;
+    if (isInboxThread(threadId) || isVerifier(threadId)) return true;
     if (threads === undefined) return false;
     let kind = kinds.get(threadId);
     if (kind === undefined) {
@@ -60,6 +61,7 @@ export const makeToolGate = Effect.gen(function* () {
     );
     const threadId = scope?.thread?.threadId;
     if (scope === undefined || threadId === undefined) return lockedAgentToolAllowed(target, null);
+    if (isVerifier(threadId)) return verifierTool(target);
     if (isInboxThread(threadId)) {
       const check =
         method !== "tools/call"
