@@ -672,6 +672,13 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 - **On conflict:** none expected. If upstream renames `TimelineMinimap` or `useLocalStorage`, follow it.
 - **Check:** `vp test run src/components/chat/TimelineMomentCards.browser.test.tsx` (from `apps/web`) passes.
 
+### Held tooltip test moves its trigger on pointer hover
+
+- **Where:** `apps/web/src/components/ui/tooltip.browser.test.tsx` uses `group-[:hover]:mr-24` on the badge in the held side popup test.
+- **Why:** Chromium can still report a touch device after a sidebar test turns emulation off. Tailwind's `group-hover` then ignores a real pointer. The test needs the badge to move so it can check that the popup stays still.
+- **On conflict:** keep the pointer-driven movement and position assertions. Drop this change if upstream isolates the touch setting or the test no longer relies on it.
+- **Check:** `grep -nF 'group-[:hover]:mr-24' apps/web/src/components/ui/tooltip.browser.test.tsx` finds the badge.
+
 ### Multi-iframe browser history tests get a 30s timeout on GitHub runners
 
 - **Where:** `apps/web/src/browserHistoryStore.browser.test.ts`, `{ timeout: 30_000 }` on the four `openHistoryDocument` multi-iframe tests.
