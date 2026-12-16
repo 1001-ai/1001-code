@@ -11,7 +11,7 @@ describe("FileSearchResults", () => {
   it("groups matches by file and highlights the pattern", async () => {
     await using screen = await render(
       <FileSearchResults
-        pattern="export const \w+"
+        pattern={"export const \\w+"}
         workspaceRoot={undefined}
         results={[
           { fileName: "src/one.ts", line: 1, preview: 'export const heading = "intro";' },
@@ -45,5 +45,19 @@ describe("FileSearchResults", () => {
       { router: false },
     );
     expect(marks(screen.container)).toEqual(["TODO", "todo", "Todo"]);
+  });
+  it("highlights the way ripgrep reads Unicode in the pattern", async () => {
+    await using screen = await render(
+      <FileSearchResults
+        pattern={"[🚀✨]|\\p{Emoji_Presentation}"}
+        workspaceRoot={undefined}
+        results={[
+          { fileName: "src/a.ts", line: 2, preview: 'label: "🚀 Launch"' },
+          { fileName: "src/b.ts", line: 5, preview: 'done: "🎉"' },
+        ]}
+      />,
+      { router: false },
+    );
+    expect(marks(screen.container)).toEqual(["🚀", "🎉"]);
   });
 });
