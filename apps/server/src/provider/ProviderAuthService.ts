@@ -18,6 +18,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderInstanceRegistry from "./ProviderInstanceRegistry.ts";
+import { isolateAuthBeforeStart } from "./CodexLoginIsolation.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 
 export type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
@@ -234,8 +235,17 @@ export const makeProviderAuthService = Effect.gen(function* () {
     start: Effect.fn("ProviderAuthService.start")(function* (input, ownerSessionId) {
       return yield* credentialChanges.withPermit(
         Effect.gen(function* () {
-          const auth = yield* getController(input.instanceId, "start");
-          yield* checkSharedBinding(input.instanceId, "start", auth);
+          const current = yield* getController(input.instanceId, "start");
+          yield* checkSharedBinding(input.instanceId, "start", current);
+          const auth = current.isolateForStart
+            ? yield* isolateAuthBeforeStart({
+                instanceId: input.instanceId,
+                previous: current,
+                registry,
+                stopSessions: stopSessions(input.instanceId, undefined),
+              })
+            : current;
+          if (auth !== current) yield* checkSharedBinding(input.instanceId, "start", auth);
           return yield* auth.start(
             ownerSessionId,
             stopSessions(input.instanceId, auth.credentialBinding),

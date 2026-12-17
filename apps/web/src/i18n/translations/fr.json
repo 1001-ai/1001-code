@@ -18105,7 +18105,7 @@
     ["environment"],
     " ? Cela arrête les fils en cours qui partagent cette connexion. L’historique des fils est conservé."
   ],
-  "305c94a03a5b368c": "Connexion partagée avec ~/.codex. Si vous vous déconnectez ici, vous restez connecté dans l’application de bureau et la CLI.",
+  "e73ffa0236902cb8": "Connexion partagée avec ~/.codex. Se connecter ou se déconnecter ici utilise une connexion séparée et n’a aucun effet sur l’application de bureau ni sur la CLI.",
   "3db6e7d7e027617c": "Connexion séparée. Se connecter ou se déconnecter ici n’a aucun effet sur l’application de bureau ni sur la CLI.",
   "16eb9cfd35dd38cd": "Le terminal de connexion du fournisseur n’est plus disponible.",
   "918e0fc512a9f13b": "Impossible d’envoyer la saisie au terminal de connexion du fournisseur.",

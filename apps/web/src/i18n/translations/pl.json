@@ -19443,7 +19443,7 @@
     ["environment"],
     "? Spowoduje to zatrzymanie działających wątków, które współdzielą to logowanie. Historia wątków zostanie zachowana."
   ],
-  "305c94a03a5b368c": "Logowanie współdzielone z ~/.codex. Wylogowanie się tutaj nie kończy sesji w aplikacji komputerowej ani w CLI.",
+  "e73ffa0236902cb8": "Logowanie współdzielone z ~/.codex. Logowanie lub wylogowywanie się tutaj korzysta z oddzielnego logowania i nie wpływa na aplikację komputerową ani na CLI.",
   "3db6e7d7e027617c": "Oddzielne logowanie. Logowanie i wylogowywanie się tutaj nie wpływa na aplikację komputerową ani na CLI.",
   "16eb9cfd35dd38cd": "Terminal logowania dostawcy nie jest już dostępny.",
   "918e0fc512a9f13b": "Nie udało się wysłać danych wejściowych do terminala logowania dostawcy.",

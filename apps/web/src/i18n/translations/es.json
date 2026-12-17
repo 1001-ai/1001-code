@@ -18015,7 +18015,7 @@
     ["environment"],
     "? Se detienen los hilos en curso que comparten este inicio de sesión. Se conserva el historial de los hilos."
   ],
-  "305c94a03a5b368c": "Inicio de sesión compartido con ~/.codex. Si cierras sesión aquí, la sesión seguirá abierta en la aplicación de escritorio y la CLI.",
+  "e73ffa0236902cb8": "Inicio de sesión compartido con ~/.codex. Iniciar o cerrar sesión aquí usa un inicio de sesión independiente y no afecta a la aplicación de escritorio ni a la CLI.",
   "3db6e7d7e027617c": "Inicio de sesión independiente. Iniciar o cerrar sesión aquí no afecta a la aplicación de escritorio ni a la CLI.",
   "16eb9cfd35dd38cd": "La terminal de inicio de sesión del proveedor ya no está disponible.",
   "918e0fc512a9f13b": "No se pudo enviar la entrada a la terminal de inicio de sesión del proveedor.",

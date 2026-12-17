@@ -359,7 +359,7 @@ export function ProviderAuthenticationSection({
       {provider.setup?.loginScope ? (
         <p className="py-2 text-xs leading-normal text-muted-foreground">
           {provider.setup.loginScope === "shared"
-            ? gt`Shared with ~/.codex. Signing out here keeps the desktop application and CLI signed in.`
+            ? gt`Shared with ~/.codex. Signing in or out here uses a separate login and won’t affect the desktop application or CLI.`
             : gt`Isolated login. Signing in or out here won’t affect the desktop application or CLI.`}
         </p>
       ) : null}
