@@ -9,6 +9,7 @@ import {
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ThreadShell,
   type ProviderAuthState,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -617,5 +618,166 @@ describe("ProviderAuthService", () => {
         "stop:active-session",
       ]);
     }),
+  );
+
+  it.effect(
+    "isolates before starting sign-in, stops only the target instance, and waits for an isolated replacement",
+    () =>
+      Effect.gen(function* () {
+        const changes = yield* PubSub.unbounded<void>();
+        const actions: string[] = [];
+        const released: string[] = [];
+        const isolatedState = yield* SubscriptionRef.make(idleAuthState);
+        const sharedBinding = { owner: "provider" as const, key: "codex:shared" };
+
+        const isolatedAuth: ProviderAuthService.ProviderAuthController = {
+          credentialBinding: { owner: "provider", key: "codex:shadow" },
+          start: Effect.fn(
+            function* (ownerSessionId, _stopSessions, methodId, returnUrl, callbackMode) {
+              actions.push(
+                `isolated-start:${ownerSessionId}:${methodId}:${callbackMode}:${returnUrl ?? ""}`,
+              );
+              const next: ProviderAuthState = { ...waitingAuthState, flowId: "isolated-flow" };
+              yield* SubscriptionRef.set(isolatedState, next);
+              return next;
+            },
+          ),
+          respond: (_ownerSessionId, request) =>
+            Effect.sync(() => {
+              actions.push(`isolated-respond:${request.flowId}`);
+              return { ...waitingAuthState, flowId: request.flowId };
+            }),
+          complete: () => Effect.die("unexpected complete"),
+          cancel: () => Effect.die("unexpected cancel"),
+          logout: () => Effect.die("unexpected logout"),
+          subscribe: () => SubscriptionRef.changes(isolatedState),
+        };
+
+        const intermediateAuth: ProviderAuthService.ProviderAuthController = {
+          credentialBinding: sharedBinding,
+          isolateForStart: () => Effect.die("intermediate controller must not re-isolate"),
+          start: () => Effect.die("must not start on unisolated intermediate controller"),
+          complete: () => Effect.die("unexpected complete"),
+          cancel: () => Effect.die("unexpected cancel"),
+          logout: () => Effect.die("unexpected logout"),
+          subscribe: () => Stream.succeed(idleAuthState),
+        };
+
+        const testScope = yield* Effect.scope;
+        const sharedAuth: ProviderAuthService.ProviderAuthController = {
+          credentialBinding: sharedBinding,
+          isolateForStart: Effect.fn(function* (stopSessions) {
+            actions.push("isolate");
+            yield* stopSessions;
+            // Simulate the mid-reconcile gap where the old entry is retired before the replacement lands.
+            current = undefined;
+            yield* Effect.gen(function* () {
+              // First publish an intermediate controller that still requires isolation.
+              current = makeInstance({ instanceId, enabled: true, auth: intermediateAuth });
+              yield* PubSub.publish(changes, undefined);
+              current = makeInstance({ instanceId, enabled: true, auth: isolatedAuth });
+              yield* PubSub.publish(changes, undefined);
+            }).pipe(Effect.forkIn(testScope));
+          }),
+          start: () => Effect.die("must not start on shared controller"),
+          complete: () => Effect.die("unexpected complete"),
+          cancel: () => Effect.die("unexpected cancel"),
+          logout: () => Effect.die("unexpected logout"),
+          subscribe: () => Stream.succeed(idleAuthState),
+        };
+
+        let current: ProviderInstance | undefined = makeInstance({
+          instanceId,
+          enabled: true,
+          auth: sharedAuth,
+        });
+        const other = makeInstance({
+          instanceId: otherInstanceId,
+          enabled: true,
+          auth: {
+            ...intermediateAuth,
+            invalidate: Effect.sync(() => {
+              actions.push("invalidate-other");
+            }),
+          },
+        });
+        let unavailable: ReadonlyArray<ServerProvider> = [];
+
+        const service = yield* ProviderAuthService.makeProviderAuthService.pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
+                getInstance: (id) =>
+                  Effect.sync(() =>
+                    id === instanceId ? current : id === otherInstanceId ? other : undefined,
+                  ),
+                listInstances: Effect.sync(() => [...(current ? [current] : []), other]),
+                listUnavailable: Effect.sync(() => unavailable),
+                subscribeChanges: PubSub.subscribe(changes),
+              }),
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                getRecoveryThreadIds: () =>
+                  Effect.succeed([ThreadId.make("t-target"), ThreadId.make("t-other")]),
+                getThreadRecords: (threadId) =>
+                  Effect.succeed({
+                    providerSessions:
+                      threadId === ThreadId.make("t-target")
+                        ? [makeSession("target-session", "ready", instanceId)]
+                        : [makeSession("other-session", "ready", otherInstanceId)],
+                  } as never),
+              }),
+              Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+                release: ({ providerSessionId }) =>
+                  Effect.sync(() => {
+                    released.push(providerSessionId);
+                  }),
+              }),
+            ),
+          ),
+        );
+
+        const observed = yield* observeAuth(service.subscribe({ instanceId }, owner));
+        assert.deepStrictEqual(yield* Queue.take(observed.states), idleAuthState);
+
+        const started = yield* service.start(
+          { instanceId, methodId: "apiKey", callbackMode: "server" },
+          owner,
+        );
+        assert.strictEqual(started.flowId, "isolated-flow");
+        assert.deepStrictEqual(released, ["target-session"]);
+        assert.deepStrictEqual(actions, ["isolate", `isolated-start:${owner}:apiKey:server:`]);
+
+        // Pre-existing auth subscription follows the reload to the isolated replacement.
+        let streamed: ProviderAuthState;
+        do {
+          streamed = yield* Queue.take(observed.states);
+        } while (streamed.flowId !== "isolated-flow");
+        assert.strictEqual(streamed.flowId, "isolated-flow");
+
+        yield* service.respond(
+          {
+            instanceId,
+            flowId: "isolated-flow",
+            interactionId: "apiKey",
+            response: { type: "credentials", values: { apiKey: "sk-test" } },
+          },
+          owner,
+        );
+        assert.include(actions, "isolated-respond:isolated-flow");
+
+        // Fail fast if the replacement reloads into unavailable instead of timing out.
+        const failingAuth: ProviderAuthService.ProviderAuthController = {
+          ...sharedAuth,
+          isolateForStart: () =>
+            Effect.sync(() => {
+              current = undefined;
+              unavailable = [{ instanceId } as ServerProvider];
+            }).pipe(Effect.andThen(PubSub.publish(changes, undefined)), Effect.asVoid),
+        };
+        current = makeInstance({ instanceId, enabled: true, auth: failingAuth });
+        const failed = yield* service.start({ instanceId }, owner).pipe(Effect.flip);
+        assert.strictEqual(failed.operation, "start");
+        assert.include(failed.detail, "isolated login");
+      }),
   );
 });

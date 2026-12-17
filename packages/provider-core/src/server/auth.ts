@@ -31,6 +31,9 @@ export interface ProviderAuthController {
   readonly withAccess?: <A, E, R>(
     task: Effect.Effect<A, E, R>,
   ) => Effect.Effect<A, E | ProviderSetupError, R | Scope.Scope>;
+  readonly isolateForStart?: (
+    stopSessions: Effect.Effect<void, ProviderSetupError>,
+  ) => Effect.Effect<void, ProviderSetupError>;
   readonly start: (
     ownerSessionId: string,
     stopSessions?: Effect.Effect<void, ProviderSetupError>,

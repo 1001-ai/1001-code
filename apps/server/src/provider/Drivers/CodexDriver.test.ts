@@ -10,11 +10,15 @@ import { expect, it } from "@effect/vitest";
 import {
   CodexSettings,
   EnvironmentId,
+  ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
   ThreadId,
+  type OrchestrationV2ProviderSession,
+  type ProviderAuthState,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
@@ -23,6 +27,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
+import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Sink from "effect/Sink";
@@ -53,6 +58,13 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProviderCredentialStore from "../ProviderCredentialStore.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
+import * as ProviderAuthService from "../ProviderAuthService.ts";
+import * as ProviderInstanceRegistry from "../ProviderInstanceRegistry.ts";
+import * as ProviderInstanceRegistryHydration from "../ProviderInstanceRegistryHydration.ts";
+import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
+import * as ProviderSessionManager from "../../orchestration-v2/ProviderSessionManager.ts";
+import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
+import { AcpProviderCapabilitiesV2 } from "@t3tools/provider-acp/server/adapter";
 
 const layerDeps = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-codex-driver-maintenance-",
@@ -482,6 +494,236 @@ exec "${process.execPath}" "${peer}" "$@"
         expect(yield* fs.readFileString(sharedAuth)).toBe("shared credential");
       }),
   );
+
+  for (const { label, methodId, callbackMode, expectedLogin } of [
+    {
+      label: "ChatGPT browser callback",
+      methodId: "chatgpt",
+      callbackMode: "server" as const,
+      expectedLogin: { type: "chatgpt" },
+    },
+    {
+      label: "ChatGPT device code",
+      methodId: "chatgpt",
+      callbackMode: "client" as const,
+      expectedLogin: { type: "chatgptDeviceCode" },
+    },
+    {
+      label: "API key",
+      methodId: "apiKey",
+      callbackMode: undefined,
+      expectedLogin: { type: "apiKey", apiKey: "sk-test-isolated" },
+    },
+  ]) {
+    it.effect.skipIf(windowsHost)(
+      `isolates the shared login on ${label} sign-in before starting login on the replacement`,
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const settings = yield* ServerSettings.ServerSettingsService;
+          const { stateDir } = yield* ServerConfig.ServerConfig;
+          const home = yield* fs.makeTempDirectoryScoped();
+          const shared = NodePath.join(home, ".codex");
+          const sharedAuth = NodePath.join(shared, "auth.json");
+          const instanceId = ProviderInstanceId.make("codex");
+          const shadow = NodePath.join(stateDir, "providers", "codex", instanceId, "shadow");
+          const binaryPath = NodePath.join(home, "codex");
+          const peer = NodePath.join(import.meta.dirname, "../testFixtures/codexLoginMockPeer.mjs");
+          yield* fs.remove(shadow, { recursive: true, force: true });
+          yield* fs.makeDirectory(shared);
+          yield* fs.writeFileString(sharedAuth, "shared credential");
+          yield* fs.writeFileString(
+            binaryPath,
+            `#!/bin/sh
+export T3_CODEX_LOGIN_LOG="$CODEX_HOME/requests.jsonl"
+exec "${process.execPath}" "${peer}" "$@"
+`,
+          );
+          yield* fs.chmod(binaryPath, 0o755);
+          const settingsPubSub =
+            yield* PubSub.unbounded<Effect.Success<typeof settings.getSettings>>();
+          const reactiveSettings: ServerSettings.ServerSettingsService["Service"] = {
+            ...settings,
+            updateProviderInstance: (...args) =>
+              settings
+                .updateProviderInstance(...args)
+                .pipe(Effect.tap((next) => PubSub.publish(settingsPubSub, next))),
+            subscribeChanges: PubSub.subscribe(settingsPubSub).pipe(
+              Effect.map((subscription) => Stream.fromSubscription(subscription)),
+            ),
+          };
+          const initialSettings = yield* reactiveSettings.updateProviderInstance({
+            operation: "upsert",
+            instanceId,
+            instance: {
+              driver: CodexDriver.driverKind,
+              enabled: false,
+              environment: [{ name: "CODEX_HOME", value: shared, sensitive: false }],
+              config: { binaryPath, setupMode: "existing", enabled: false, shadowHomePath: "" },
+            },
+          });
+          const settingsChanges = yield* reactiveSettings.subscribeChanges;
+          const released: string[] = [];
+          const nowUtc = DateTime.makeUnsafe("2026-09-02T00:00:00.000Z");
+          const activeSession: OrchestrationV2ProviderSession = {
+            id: ProviderSessionId.make("codex-shared-session"),
+            driver: ProviderDriverKind.make("codex"),
+            providerInstanceId: instanceId,
+            status: "ready",
+            cwd: "/workspace",
+            model: null,
+            capabilities: AcpProviderCapabilitiesV2,
+            createdAt: nowUtc,
+            updatedAt: nowUtc,
+            lastError: null,
+          };
+          const reactiveSettingsLayer = Layer.succeed(
+            ServerSettings.ServerSettingsService,
+            reactiveSettings,
+          );
+          const registryLayer = ProviderInstanceRegistry.layer({
+            drivers: [CodexDriver],
+            configMap: { [instanceId]: initialSettings.providerInstances[instanceId]! },
+          }).pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                reactiveSettingsLayer,
+                Layer.mock(SecretResolver.SecretResolver)({
+                  read: () => Effect.succeed([]),
+                  invalidate: () => Effect.void,
+                }),
+              ),
+            ),
+          );
+          const watcherLayer = ProviderInstanceRegistryHydration.layerSettingsWatcher(
+            settingsChanges,
+            initialSettings,
+          ).pipe(Layer.provide(reactiveSettingsLayer), Layer.provideMerge(registryLayer));
+          const authLayer = ProviderAuthService.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                Layer.mock(ProjectionStore.ProjectionStoreV2)({
+                  getRecoveryThreadIds: () => Effect.succeed([ThreadId.make("codex-thread")]),
+                  getThreadRecords: () =>
+                    Effect.succeed({ providerSessions: [activeSession] } as never),
+                }),
+                Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
+                  release: ({ providerSessionId }) =>
+                    Effect.sync(() => {
+                      released.push(providerSessionId);
+                    }),
+                }),
+              ),
+            ),
+            Layer.provideMerge(watcherLayer),
+          );
+
+          yield* Effect.gen(function* () {
+            const registry = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
+            const providerAuth = yield* ProviderAuthService.ProviderAuthService;
+            const direct = (yield* registry.getInstance(instanceId))!;
+            expect((yield* direct.snapshot.getSnapshot).setup?.loginScope).toBe("shared");
+            expect(direct.continuationIdentity.continuationKey).toBe(`codex:home:${shared}`);
+
+            const takeMatching = (
+              queue: Queue.Queue<ProviderAuthState>,
+              predicate: (state: ProviderAuthState) => boolean,
+            ) =>
+              Effect.gen(function* () {
+                while (true) {
+                  const next = yield* Queue.take(queue);
+                  if (predicate(next)) return next;
+                }
+              });
+
+            // Direct authentication on the shared driver is refused without touching ~/.codex.
+            const directStates = yield* Queue.unbounded<ProviderAuthState>();
+            const directSub = yield* direct.auth!.subscribe("direct-owner").pipe(
+              Stream.runForEach((state) => Queue.offer(directStates, state)),
+              Effect.forkScoped,
+            );
+            yield* direct.auth!.start("direct-owner", undefined, methodId, undefined, callbackMode);
+            const directFailed = yield* takeMatching(
+              directStates,
+              (state) => state.phase === "failed",
+            );
+            expect(directFailed.message).toContain("switching logins");
+            yield* Fiber.interrupt(directSub);
+            expect(yield* fs.exists(NodePath.join(shared, "requests.jsonl"))).toBe(false);
+
+            // Occupied shadow home is refused before stopping sessions or changing settings.
+            const privateAuth = NodePath.join(shadow, "auth.json");
+            yield* fs.makeDirectory(shadow, { recursive: true });
+            yield* fs.writeFileString(privateAuth, "other credential");
+            const occupiedError = yield* providerAuth
+              .start({ instanceId, methodId, ...(callbackMode ? { callbackMode } : {}) }, "owner")
+              .pipe(Effect.flip);
+            expect(occupiedError.operation).toBe("start");
+            expect(released).toEqual([]);
+            expect(yield* fs.readFileString(privateAuth)).toBe("other credential");
+            yield* fs.remove(privateAuth);
+
+            // Subscribe before starting so we prove the client stream follows the reload cleanly.
+            const states = yield* Queue.unbounded<ProviderAuthState>();
+            yield* providerAuth.subscribe({ instanceId }, "owner").pipe(
+              Stream.runForEach((state) => Queue.offer(states, state)),
+              Effect.forkScoped,
+            );
+            yield* Queue.take(states);
+
+            const started = yield* providerAuth.start(
+              { instanceId, methodId, ...(callbackMode ? { callbackMode } : {}) },
+              "owner",
+            );
+            expect(started.flowId).toBeTruthy();
+
+            if (methodId === "apiKey") {
+              const waitingState = yield* takeMatching(
+                states,
+                (state) => state.phase === "waiting" && state.interaction?.type === "credentials",
+              );
+              yield* providerAuth.respond(
+                {
+                  instanceId,
+                  flowId: waitingState.flowId!,
+                  interactionId: "apiKey",
+                  response: { type: "credentials", values: { apiKey: "sk-test-isolated" } },
+                },
+                "owner",
+              );
+            }
+
+            const finished = yield* takeMatching(
+              states,
+              (state) => state.phase === "succeeded" || state.phase === "failed",
+            );
+            expect(finished.phase).toBe("succeeded");
+
+            const isolated = (yield* registry.getInstance(instanceId))!;
+            expect(isolated).not.toBe(direct);
+            expect(isolated.continuationIdentity).toEqual(direct.continuationIdentity);
+            expect(isolated.auth!.credentialBinding?.key).toBe(`codex:${shadow}`);
+            expect((yield* isolated.snapshot.getSnapshot).setup?.loginScope).toBe("isolated");
+            expect(released).toContain(activeSession.id);
+            expect(yield* fs.exists(NodePath.join(shared, "requests.jsonl"))).toBe(false);
+            expect(yield* fs.readFileString(sharedAuth)).toBe("shared credential");
+            const shadowRequests = (yield* fs.readFileString(
+              NodePath.join(shadow, "requests.jsonl"),
+            ))
+              .trim()
+              .split("\n")
+              .map((line) => JSON.parse(line) as { method: string; params?: unknown });
+            expect(
+              shadowRequests.find((request) => request.method === "account/login/start")?.params,
+            ).toEqual(expectedLogin);
+            expect(shadowRequests.map((request) => request.method)).toContain("account/read");
+          }).pipe(
+            Effect.provide(authLayer),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+          );
+        }),
+    );
+  }
 
   it.effect("points a shadow home's bundled marketplace at the shadow CODEX_HOME", () =>
     Effect.gen(function* () {

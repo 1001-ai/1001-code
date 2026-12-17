@@ -765,12 +765,12 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 - **On conflict:** take upstream's code and restore each hook. If upstream adds its own `thread_created` emission or subagent-like card for `t3_thread_launch`, prefer upstream's and drop ours.
 - **Check:** `git grep -n "isLaunchedThreadItem\|LaunchedThreadCard\|LaunchedThreadGroup\|ThreadDetailsLaunchedThreads\|launchedThreads" -- apps/web/src/session-logic.ts apps/web/src/components/chat/MessagesTimeline.logic.ts apps/web/src/components/chat/TimelineV2EventRow.tsx apps/web/src/components/chat/threadDetailsItems.ts apps/web/src/components/chat/ThreadDetailsPanel.tsx` shows each hook; `vp test run src/components/chat/launchedThread.logic.test.ts src/components/chat/LaunchedThreadCard.browser.test.tsx src/components/chat/ThreadDetailsLaunchedThreads.browser.test.tsx` (from `apps/web`) passes.
 
-### Codex keeps the shared login on sign-out
+### Codex keeps the shared login on sign-in and sign-out
 
-- **Where:** `apps/server/src/provider/CodexLoginIsolation.ts`, called by `Drivers/CodexDriver.ts` with the instance path from `CodexManagedHome.ts`. `CodexCliAuth.ts` accepts a local sign-out action. `apps/server/src/serverSettings.ts` applies a server-only instance edit under the write lock. `packages/contracts/src/server.ts` carries optional `setup.loginScope` to `ProviderAuthenticationSection.tsx` and the web catalogs. See `docs/user/providers-codex.md`.
-- **Why:** Codex logout can revoke the desktop and CLI login. On the shared default home, stop sessions and save an empty shadow home instead. Keep the shared continuation key. Only the replacement driver can sign in again.
-- **On conflict:** retain the shared-home guard before CLI logout, the private path and the Settings hint. Drop these hooks if upstream isolates the same flow.
-- **Check:** `vp test run apps/server/src/provider/Drivers/CodexDriver.test.ts -t "isolates the shared login"`.
+- **Where:** `apps/server/src/provider/CodexLoginIsolation.ts`, called by `Drivers/CodexDriver.ts` with the instance path from `CodexManagedHome.ts` and by `ProviderAuthService.ts` before starting sign-in. `packages/provider-core/src/server/auth.ts` adds optional `isolateForStart` on `ProviderAuthController`. `CodexCliAuth.ts` routes both sign-in and sign-out isolation through it and refuses direct authentication on the shared default home. `apps/server/src/serverSettings.ts` applies a server-only instance edit under the write lock. `packages/contracts/src/server.ts` carries optional `setup.loginScope` to `ProviderAuthenticationSection.tsx` and the web catalogs. See `docs/user/providers-codex.md`.
+- **Why:** Codex sign-in and logout on `~/.codex` overwrite or revoke the desktop and CLI login. On the shared default home, stop that instance's sessions, save an empty shadow home, wait for the isolated replacement driver before starting login, and keep the shared continuation key. Only the replacement driver can authenticate or log out against the CLI.
+- **On conflict:** retain the shared-home guard before CLI login and logout, the wait-for-replacement hook in `ProviderAuthService.start`, the private path and the Settings hint. Drop these hooks if upstream isolates the same flows.
+- **Check:** `vp test run apps/server/src/provider/Drivers/CodexDriver.test.ts apps/server/src/provider/ProviderAuthService.test.ts -t "isolates the shared login|isolates before starting"`.
 
 ### Opt-in Codex API-key failover
 

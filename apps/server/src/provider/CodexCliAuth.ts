@@ -39,7 +39,12 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
   readonly instanceId: ProviderInstanceId;
   /** Instances that share this key share one Codex home, so one sign-in affects all of them. */
   readonly credentialKey: string;
-  readonly isolateOnLogout?: Effect.Effect<void, ProviderSetupError> | undefined;
+  readonly isolate?:
+    | ((
+        operation: "start" | "logout",
+        beforeSave?: Effect.Effect<void, ProviderSetupError>,
+      ) => Effect.Effect<void, ProviderSetupError>)
+    | undefined;
   readonly launch: {
     readonly binaryPath: string;
     readonly homePath?: string | undefined;
@@ -188,13 +193,14 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     yield* confirm(client, context);
   });
 
-  // Settings reloads the driver asynchronously. Never start a new login on the retiring home.
+  // Shared default homes isolate into a shadow home before starting login; never authenticate here.
   let isolated = false;
   const authenticate = Effect.fn("CodexCliAuth.authenticate")(function* (
     methodId: string,
     context: ProviderAuthFlow.ProviderAuthFlowContext,
   ) {
-    if (isolated) return yield* failure("start", "Codex is switching logins. Try again.");
+    if (options.isolate || isolated)
+      return yield* failure("start", "Codex is switching logins. Try again.");
     const client = yield* openClient("start");
     if (methodId === "apiKey") return yield* signInWithApiKey(client, context);
     return yield* signInWithChatGpt(client, context);
@@ -220,19 +226,40 @@ export const makeCodexCliAuth = Effect.fn("makeCodexCliAuth")(function* (options
     Effect.as("Signed out of Codex."),
   );
 
-  return yield* ProviderAuthFlow.make({
+  const controller = yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
     credentialBinding: { owner: "provider", key: options.credentialKey },
     methods: Effect.succeed(METHODS),
     defaultMethodId: "chatgpt",
     authenticate,
-    logout: options.isolateOnLogout
-      ? options.isolateOnLogout.pipe(
-          Effect.map(() => {
-            isolated = true;
-            return "Signed out of Codex.";
-          }),
+    logout: options.isolate
+      ? Effect.suspend(() =>
+          isolated
+            ? Effect.succeed("Signed out of Codex.")
+            : options.isolate!("logout").pipe(
+                Effect.map(() => {
+                  isolated = true;
+                  return "Signed out of Codex.";
+                }),
+              ),
         )
       : logout,
   });
+  return options.isolate
+    ? {
+        ...controller,
+        isolateForStart: (stopSessions: Effect.Effect<void, ProviderSetupError>) =>
+          Effect.suspend(() =>
+            isolated
+              ? Effect.void
+              : options.isolate!("start", stopSessions).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      isolated = true;
+                    }),
+                  ),
+                ),
+          ),
+      }
+    : controller;
 });

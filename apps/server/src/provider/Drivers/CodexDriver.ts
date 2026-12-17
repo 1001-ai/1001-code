@@ -365,7 +365,7 @@ export const CodexDriver: ProviderDriver<
     const accountKey = homeLayout.effectiveHomePath ?? homeLayout.sharedHomePath;
     const auth = yield* makeCodexCliAuth({
       instanceId,
-      isolateOnLogout: isolation.isolate,
+      isolate: isolation.isolate,
       credentialKey: `codex:${accountKey}`,
       launch: {
         binaryPath: effectiveConfig.binaryPath,
