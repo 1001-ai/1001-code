@@ -52,6 +52,7 @@ export function MemoryDocumentSection(props: {
   readonly editBlocked: string | null;
   readonly saving: boolean;
   readonly failure: string | null;
+  readonly bucketWarning: string | null;
   readonly pullRequest: TeamCatalogProposal | undefined;
   readonly onEditsChange: (edits: MemoryEdits) => void;
   /** Pins the lines before an editor opens, so a fetch cannot move the row it writes to. */
@@ -227,6 +228,11 @@ export function MemoryDocumentSection(props: {
 
       {changes > 0 ? (
         <div className="space-y-2 border-t pt-2">
+          {props.bucketWarning !== null ? (
+            <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+              {props.bucketWarning}
+            </p>
+          ) : null}
           {props.failure !== null ? (
             <p className="text-sm text-destructive-foreground">{props.failure}</p>
           ) : null}

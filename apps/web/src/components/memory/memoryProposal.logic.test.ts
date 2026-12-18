@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   memoryAcceptedLabel,
   memoryProposalInput,
+  proposalBudgetWarning,
   proposalForCall,
   proposalTarget,
 } from "./memoryProposal.logic";
@@ -138,5 +139,61 @@ describe("memoryAcceptedLabel", () => {
     expect(memoryAcceptedLabel({ category: VOICE_AGENT_MEMORY_CATEGORY }, "me", "Web app")).toBe(
       "Accepted for the voice agent",
     );
+  });
+});
+
+describe("proposalBudgetWarning", () => {
+  const sharedDoc = (text: string) => ({
+    scope: "team" as const,
+    file: "memory/team.md",
+    label: null,
+    text,
+  });
+  const personalDoc = (text: string) => ({
+    scope: "personal-project" as const,
+    file: "memory/projects/web/people/alice.md",
+    label: "alice",
+    text,
+  });
+
+  it("returns null when within budget or for voice-agent / removal proposals", () => {
+    expect(
+      proposalBudgetWarning([sharedDoc("- Short rule.")], "Another short rule.", {
+        voiceAgent: false,
+        kind: null,
+        scope: null,
+      }),
+    ).toBeNull();
+    expect(
+      proposalBudgetWarning([sharedDoc("x".repeat(5000))], "Short.", {
+        voiceAgent: true,
+        kind: null,
+        scope: null,
+      }),
+    ).toBeNull();
+    expect(
+      proposalBudgetWarning([sharedDoc("x".repeat(5000))], "Short.", {
+        voiceAgent: false,
+        kind: "remove",
+        scope: "team",
+      }),
+    ).toBeNull();
+  });
+
+  it("warns when shared is already over limit or when accepting pushes personal over limit", () => {
+    const sharedWarn = proposalBudgetWarning([sharedDoc("x".repeat(4500))], "New rule.", {
+      voiceAgent: false,
+      kind: null,
+      scope: null,
+    });
+    expect(sharedWarn).toContain("Shared memory");
+    expect(sharedWarn).toContain("already over its 4 KB limit");
+
+    const personalWarn = proposalBudgetWarning(
+      [personalDoc("x".repeat(3990))],
+      "This rule is long enough to push personal memory past four kilobytes.",
+      { voiceAgent: false, kind: null, scope: null },
+    );
+    expect(personalWarn).toContain("Accepting for me will put personal memory over its 4 KB limit");
   });
 });

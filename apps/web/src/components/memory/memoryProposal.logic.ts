@@ -1,6 +1,9 @@
 import {
   isMemoryProposeToolName,
+  measureMemoryBuckets,
+  memoryBucketOf,
   type MemoryDecisionChoice,
+  type MemoryDocument,
   type MemoryProposal,
   type MemoryProposalKind,
   type MemoryScope,
@@ -145,4 +148,55 @@ export function proposalForCall(
     )
     .toSorted((left, right) => left.createdAt.localeCompare(right.createdAt));
   return matches.find((proposal) => proposal.createdAt >= call.startedAt) ?? matches.at(-1);
+}
+
+const encoder = new TextEncoder();
+const formatKb = (bytes: number) => (bytes / 1024).toFixed(1);
+
+/** Warns when accepting a memory proposal would truncate or add to an already-full 4 KB bucket. */
+export function proposalBudgetWarning(
+  documents: ReadonlyArray<Pick<MemoryDocument, "scope" | "file" | "label" | "text">>,
+  text: string,
+  target: {
+    readonly voiceAgent: boolean;
+    readonly kind: MemoryProposalKind | null;
+    readonly scope: MemoryScope | null;
+  },
+): string | null {
+  if (target.voiceAgent || target.kind === "remove") return null;
+  const trimmed = text.trim();
+  const addedBytes = trimmed === "" ? 0 : encoder.encode(`\n- ${trimmed}`).length;
+  const usage = measureMemoryBuckets(documents);
+
+  if (target.kind === "change" && target.scope !== null) {
+    const isShared = memoryBucketOf(target.scope) === "shared";
+    const bucket = isShared ? usage.shared : usage.personal;
+    const nextBytes = bucket.bytes + addedBytes;
+    if (nextBytes <= bucket.maxBytes) return null;
+    const limitKb = bucket.maxBytes / 1024;
+    const label = isShared ? "Shared memory (Team + Project)" : "Personal memory";
+    return bucket.truncated
+      ? `${label} is already over its ${limitKb} KB limit (${formatKb(bucket.bytes)} / ${limitKb} KB), so this change may be truncated.`
+      : `Accepting this change will put ${label.toLowerCase()} over its ${limitKb} KB limit (${formatKb(nextBytes)} / ${limitKb} KB) and truncate it.`;
+  }
+
+  const sharedNext = usage.shared.bytes + addedBytes;
+  const personalNext = usage.personal.bytes + addedBytes;
+  const sharedOver = sharedNext > usage.shared.maxBytes;
+  const personalOver = personalNext > usage.personal.maxBytes;
+  if (!sharedOver && !personalOver) return null;
+
+  const sharedLimit = usage.shared.maxBytes / 1024;
+  const personalLimit = usage.personal.maxBytes / 1024;
+  if (sharedOver && personalOver) {
+    return `Both shared (${formatKb(sharedNext)} / ${sharedLimit} KB) and personal (${formatKb(personalNext)} / ${personalLimit} KB) memory exceed their ${sharedLimit} KB limits, so accepting this rule will be truncated.`;
+  }
+  if (sharedOver) {
+    return usage.shared.truncated
+      ? `Shared memory (Team + Project) is already over its ${sharedLimit} KB limit (${formatKb(usage.shared.bytes)} / ${sharedLimit} KB); accepting for team will be truncated.`
+      : `Accepting for team will put shared memory over its ${sharedLimit} KB limit (${formatKb(sharedNext)} / ${sharedLimit} KB) and truncate it.`;
+  }
+  return usage.personal.truncated
+    ? `Personal memory is already over its ${personalLimit} KB limit (${formatKb(usage.personal.bytes)} / ${personalLimit} KB); accepting for me will be truncated.`
+    : `Accepting for me will put personal memory over its ${personalLimit} KB limit (${formatKb(personalNext)} / ${personalLimit} KB) and truncate it.`;
 }
