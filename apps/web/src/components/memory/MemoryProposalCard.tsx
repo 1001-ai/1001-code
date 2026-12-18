@@ -22,6 +22,7 @@ import { useState } from "react";
 
 import { useOpenLink } from "~/browser/useOpenLink";
 import { cn } from "~/lib/utils";
+import { useRightPanelStore } from "~/rightPanelStore";
 import { useThreadShell } from "~/state/entities";
 import { memoryDecide, memoryUndo, useMemory } from "~/state/memory";
 import { useEnvironmentScope } from "~/state/session";
@@ -35,6 +36,7 @@ import {
   memoryAcceptedLabel,
   memoryProposalInput,
   memoryScopeLabel,
+  proposalBudgetWarning,
   proposalForCall,
   proposalTarget,
 } from "./memoryProposal.logic";
@@ -389,6 +391,10 @@ export function MemoryProposalCard(props: {
     target.kind !== null && target.replaces !== null && !struck
       ? { kind: target.kind, replaces: target.replaces }
       : null;
+  const budgetWarning =
+    pending && view !== null
+      ? proposalBudgetWarning(view.documents, draft ?? proposal.text, target)
+      : null;
   return (
     <div
       data-v2-item-type="memory-proposal"
@@ -438,6 +444,18 @@ export function MemoryProposalCard(props: {
             <p className="text-xs text-muted-foreground">
               {edit === null ? proposal.reason : `Why: ${proposal.reason}`}
             </p>
+          ) : null}
+          {budgetWarning !== null ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+              <span>{budgetWarning}</span>
+              <button
+                type="button"
+                className="shrink-0 font-medium underline underline-offset-2 hover:text-foreground"
+                onClick={() => useRightPanelStore.getState().open(threadRef, "memory")}
+              >
+                Open Memory
+              </button>
+            </div>
           ) : null}
           {decision.error !== null ? (
             <p role="alert" className="text-xs text-destructive">
