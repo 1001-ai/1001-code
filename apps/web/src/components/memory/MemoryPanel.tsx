@@ -4,10 +4,11 @@ import {
   type ProjectId,
   type ScopedThreadRef,
   type TeamCatalogProposal,
-  MEMORY_MAX_BYTES,
+  measureMemoryBuckets,
   type MemoryDocument,
   type MemoryProposal,
   type MemoryScope,
+  type MemoryUsage,
   type MemoryView,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -50,14 +51,25 @@ const TAB_SCOPES: Record<Exclude<Tab, "voice" | "proposals">, ReadonlyArray<Memo
 
 const isTab = (value: unknown): value is Tab => TABS.some((tab) => tab === value);
 
-/** Revision, size and an approximate token count, at about four bytes a token. */
-function blockStatus(view: MemoryView): string {
+function formatKb(bytes: number): string {
+  return (bytes / 1024).toFixed(1);
+}
+
+/** Per-bucket usage, approximate token count, and revision. */
+function blockStatus(view: MemoryView, usage: MemoryUsage): string {
   const revision =
     view.revision === null ? "not fetched yet" : `revision ${view.revision.slice(0, 7)}`;
   if (view.block === null) return `Nothing is sent yet · ${revision}`;
   const bytes = new TextEncoder().encode(view.block).length;
-  const size = `About ${Math.ceil(bytes / 4).toLocaleString()} tokens (${(bytes / 1024).toFixed(1)} of ${MEMORY_MAX_BYTES / 1024} KB)`;
-  return `${size} · ${revision}${view.truncated ? " · over the limit, so the end is left out" : ""}`;
+  const shared = `Shared ${formatKb(usage.shared.bytes)} / ${usage.shared.maxBytes / 1024} KB`;
+  const personal = `Personal ${formatKb(usage.personal.bytes)} / ${usage.personal.maxBytes / 1024} KB`;
+  const tokens = `About ${Math.ceil(bytes / 4).toLocaleString()} tokens`;
+  const warnings = [
+    ...(usage.shared.truncated ? ["shared over limit"] : []),
+    ...(usage.personal.truncated ? ["personal over limit"] : []),
+  ];
+  const suffix = warnings.length > 0 ? ` · ${warnings.join(", ")}` : "";
+  return `${shared} · ${personal} · ${tokens} · ${revision}${suffix}`;
 }
 
 /** The project's memory in the right panel: one row per line with its author, changed as a pull request. */
@@ -138,7 +150,14 @@ function MemoryDocuments(props: {
           const document = view.documents.find((candidate) => candidate.scope === scope);
           return document === undefined ? [] : [document];
         });
-  const status = blockStatus(view);
+  const usage = measureMemoryBuckets(view.documents);
+  const status = blockStatus(view, usage);
+  const activeBucketWarning =
+    (tab === "team" || tab === "project") && usage.shared.truncated
+      ? `Shared memory (Team + Project) is over its ${usage.shared.maxBytes / 1024} KB limit (${formatKb(usage.shared.bytes)} / ${usage.shared.maxBytes / 1024} KB), so the end of shared memory is left out. Personal memory is unaffected.`
+      : tab === "personal" && usage.personal.truncated
+        ? `Personal memory is over its ${usage.personal.maxBytes / 1024} KB limit (${formatKb(usage.personal.bytes)} / ${usage.personal.maxBytes / 1024} KB), so the end of your personal memory is left out.`
+        : null;
   const editBlocked = !canPush
     ? "This connection cannot push to the team repository."
     : view.viewer.login === null
@@ -271,6 +290,11 @@ function MemoryDocuments(props: {
             {view.error !== null ? (
               <p className="text-xs text-warning-foreground">
                 The last fetch failed, so this is the last good copy: {view.error}
+              </p>
+            ) : null}
+            {activeBucketWarning !== null ? (
+              <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning-foreground">
+                {activeBucketWarning}
               </p>
             ) : null}
             {documents.map((document) => (

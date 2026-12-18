@@ -4,6 +4,9 @@ import {
   buildMemoryBlock,
   isMemoryProposeToolName,
   MEMORY_MAX_BYTES,
+  MEMORY_PERSONAL_MAX_BYTES,
+  MEMORY_SHARED_MAX_BYTES,
+  measureMemoryBuckets,
   type MemoryDocument,
   memoryFile,
 } from "./memory.ts";
@@ -124,7 +127,45 @@ describe("buildMemoryBlock", () => {
     expect(cut?.truncated).toBe(true);
     expect(bytes(cut!.text)).toBeLessThanOrEqual(MEMORY_MAX_BYTES);
     expect(cut?.text).toContain("- Memory entry 0 ✓");
+    expect(cut?.text).toContain("- Mine.");
     expect(cut?.text).not.toContain("�");
     expect(cut?.text.endsWith("</memory>")).toBe(true);
+  });
+
+  it("gives shared and personal memories separate budgets so neither starves the other", () => {
+    const longShared = Array.from({ length: 300 }, (_, i) => `- Shared rule ${i}`).join("\n");
+    const longPersonal = Array.from({ length: 300 }, (_, i) => `- Personal pref ${i}`).join("\n");
+
+    const sharedOverflow = buildMemoryBlock({
+      documents: [
+        doc("team", longShared),
+        doc("personal-project", "- Always keep my local stack clean.", "alice"),
+      ],
+      repository: null,
+      proposable: false,
+    });
+    expect(sharedOverflow?.truncated).toBe(true);
+    expect(sharedOverflow?.text).toContain("over the 4 KB shared limit");
+    expect(sharedOverflow?.text).toContain("- Always keep my local stack clean.");
+    expect(bytes(sharedOverflow!.text)).toBeLessThanOrEqual(MEMORY_MAX_BYTES);
+
+    const personalOverflow = buildMemoryBlock({
+      documents: [doc("team", "- Team security rule."), doc("personal", longPersonal, "alice")],
+      repository: null,
+      proposable: false,
+    });
+    expect(personalOverflow?.truncated).toBe(true);
+    expect(personalOverflow?.text).toContain("- Team security rule.");
+    expect(personalOverflow?.text).toContain("over the 4 KB personal limit");
+    expect(bytes(personalOverflow!.text)).toBeLessThanOrEqual(MEMORY_MAX_BYTES);
+
+    const usage = measureMemoryBuckets([
+      doc("team", longShared),
+      doc("personal", "- Short.", "alice"),
+    ]);
+    expect(usage.shared.truncated).toBe(true);
+    expect(usage.shared.maxBytes).toBe(MEMORY_SHARED_MAX_BYTES);
+    expect(usage.personal.truncated).toBe(false);
+    expect(usage.personal.maxBytes).toBe(MEMORY_PERSONAL_MAX_BYTES);
   });
 });

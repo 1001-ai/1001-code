@@ -11,8 +11,29 @@ import { TeamCatalogViewer } from "./teamCatalog.ts";
  */
 export const MEMORY_DIRECTORY = "memory";
 export const MEMORY_TAG = "memory";
-/** The block agents get, wrapper included; about 2,000 tokens. */
-export const MEMORY_MAX_BYTES = 8_192;
+/** Shared (team + project) body budget; about 1,000 tokens. */
+export const MEMORY_SHARED_MAX_BYTES = 4_096;
+/** Personal (global + per-project) body budget; about 1,000 tokens. */
+export const MEMORY_PERSONAL_MAX_BYTES = 4_096;
+/** The block agents get, wrapper and notices included; 4 KB shared + 4 KB personal + wrapper. */
+export const MEMORY_MAX_BYTES = 9_216;
+
+export type MemoryBucket = "shared" | "personal";
+
+export function memoryBucketOf(scope: MemoryScope): MemoryBucket {
+  return scope === "team" || scope === "project" ? "shared" : "personal";
+}
+
+export interface MemoryBucketUsage {
+  readonly bytes: number;
+  readonly maxBytes: number;
+  readonly truncated: boolean;
+}
+
+export interface MemoryUsage {
+  readonly shared: MemoryBucketUsage;
+  readonly personal: MemoryBucketUsage;
+}
 
 export const MemoryScope = Schema.Literals(["team", "project", "personal", "personal-project"]);
 export type MemoryScope = typeof MemoryScope.Type;
@@ -286,10 +307,66 @@ function scopeHeading(document: Pick<MemoryDocument, "scope" | "label">): string
   }
 }
 
+function formatMemorySections(
+  documents: ReadonlyArray<Pick<MemoryDocument, "scope" | "file" | "label" | "text">>,
+): ReadonlyArray<string> {
+  const closing = `</${MEMORY_TAG}>`;
+  return documents.flatMap((document) => {
+    // A closing tag inside a file would end the block early.
+    const text = document.text.replaceAll(closing, "").trim();
+    return document.file === null || text === ""
+      ? []
+      : [`From ${document.file} (${scopeHeading(document)}):\n${text}`];
+  });
+}
+
+function formatBucketBody(
+  sections: ReadonlyArray<string>,
+  maxBytes: number,
+  notice: string,
+): { readonly text: string | null; readonly bytes: number; readonly truncated: boolean } {
+  if (sections.length === 0) return { text: null, bytes: 0, truncated: false };
+  const raw = sections.join("\n\n");
+  const bytes = byteLength(raw);
+  if (bytes <= maxBytes) return { text: raw, bytes, truncated: false };
+  const budget = Math.max(0, maxBytes - byteLength(`\n${notice}`));
+  return {
+    text: `${cutToBytes(raw, budget)}\n${notice}`,
+    bytes,
+    truncated: true,
+  };
+}
+
+/** Measures shared (team + project) and personal memory byte usage against their separate caps. */
+export function measureMemoryBuckets(
+  documents: ReadonlyArray<Pick<MemoryDocument, "scope" | "file" | "label" | "text">>,
+): MemoryUsage {
+  const sharedSections = formatMemorySections(
+    documents.filter((document) => memoryBucketOf(document.scope) === "shared"),
+  );
+  const personalSections = formatMemorySections(
+    documents.filter((document) => memoryBucketOf(document.scope) === "personal"),
+  );
+  const sharedBytes = sharedSections.length === 0 ? 0 : byteLength(sharedSections.join("\n\n"));
+  const personalBytes =
+    personalSections.length === 0 ? 0 : byteLength(personalSections.join("\n\n"));
+  return {
+    shared: {
+      bytes: sharedBytes,
+      maxBytes: MEMORY_SHARED_MAX_BYTES,
+      truncated: sharedBytes > MEMORY_SHARED_MAX_BYTES,
+    },
+    personal: {
+      bytes: personalBytes,
+      maxBytes: MEMORY_PERSONAL_MAX_BYTES,
+      truncated: personalBytes > MEMORY_PERSONAL_MAX_BYTES,
+    },
+  };
+}
+
 /**
- * The `<memory>` block agents get: each non-empty document, team first and personal last, so the
- * more specific one comes later and wins. Where agents can propose memory it says when to, even
- * with nothing saved yet; otherwise null when there is nothing to send.
+ * Builds the `<memory>` block (team first, personal last) with separate 4 KB budgets for shared
+ * and personal memory so neither truncates the other.
  */
 export function buildMemoryBlock(input: {
   readonly documents: ReadonlyArray<Pick<MemoryDocument, "scope" | "file" | "label" | "text">>;
@@ -299,14 +376,15 @@ export function buildMemoryBlock(input: {
   readonly proposable: boolean;
 }): { readonly text: string; readonly truncated: boolean } | null {
   const closing = `</${MEMORY_TAG}>`;
-  const sections = input.documents.flatMap((document) => {
-    // A closing tag inside a file would end the block early.
-    const text = document.text.replaceAll(closing, "").trim();
-    return document.file === null || text === ""
-      ? []
-      : [`From ${document.file} (${scopeHeading(document)}):\n${text}`];
-  });
-  if (sections.length === 0 && !input.proposable) return null;
+  const sharedSections = formatMemorySections(
+    input.documents.filter((document) => memoryBucketOf(document.scope) === "shared"),
+  );
+  const personalSections = formatMemorySections(
+    input.documents.filter((document) => memoryBucketOf(document.scope) === "personal"),
+  );
+  if (sharedSections.length === 0 && personalSections.length === 0 && !input.proposable) {
+    return null;
+  }
   const header = [
     `<${MEMORY_TAG}>`,
     "Memory from the team repository: standing instructions and facts. Follow it unless the user says otherwise; a later section is more specific and wins over an earlier one.",
@@ -317,13 +395,20 @@ export function buildMemoryBlock(input: {
       : `To add or change a memory, open a pull request that edits these files under ${MEMORY_DIRECTORY}/${input.repository === null ? " in the team repository" : ` in ${input.repository}`}, or ask the user to change it in the Memory panel.`,
     closing,
   ].join("\n");
-  const body = sections.length === 0 ? "Nothing is saved yet." : sections.join("\n\n");
-  const whole = `${header}\n\n${body}\n\n${footer}`;
-  if (byteLength(whole) <= MEMORY_MAX_BYTES) return { text: whole, truncated: false };
-  const notice = "(The rest was left out: this memory is over the size limit.)";
-  const budget = MEMORY_MAX_BYTES - byteLength(`${header}\n\n\n${notice}\n\n${footer}`);
+  const shared = formatBucketBody(
+    sharedSections,
+    MEMORY_SHARED_MAX_BYTES,
+    "(The rest of team/project memory was left out: over the 4 KB shared limit.)",
+  );
+  const personal = formatBucketBody(
+    personalSections,
+    MEMORY_PERSONAL_MAX_BYTES,
+    "(The rest of personal memory was left out: over the 4 KB personal limit.)",
+  );
+  const parts = [shared.text, personal.text].filter((part): part is string => part !== null);
+  const body = parts.length === 0 ? "Nothing is saved yet." : parts.join("\n\n");
   return {
-    text: `${header}\n\n${cutToBytes(body, budget)}\n${notice}\n\n${footer}`,
-    truncated: true,
+    text: `${header}\n\n${body}\n\n${footer}`,
+    truncated: shared.truncated || personal.truncated,
   };
 }
