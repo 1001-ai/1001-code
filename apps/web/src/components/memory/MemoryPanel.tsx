@@ -150,14 +150,28 @@ function MemoryDocuments(props: {
           const document = view.documents.find((candidate) => candidate.scope === scope);
           return document === undefined ? [] : [document];
         });
-  const usage = measureMemoryBuckets(view.documents);
+  const savedUsage = measureMemoryBuckets(view.documents);
+  const effectiveDocuments = view.documents.map((document) => {
+    const draft = drafts[document.scope];
+    if (draft === undefined || changeCount(draft.edits) === 0) return document;
+    return { ...document, text: memoryFileText(draft.lines, draft.edits) };
+  });
+  const usage = measureMemoryBuckets(effectiveDocuments);
   const status = blockStatus(view, usage);
   const activeBucketWarning =
-    (tab === "team" || tab === "project") && usage.shared.truncated
-      ? `Shared memory (Team + Project) is over its ${usage.shared.maxBytes / 1024} KB limit (${formatKb(usage.shared.bytes)} / ${usage.shared.maxBytes / 1024} KB), so the end of shared memory is left out. Personal memory is unaffected.`
-      : tab === "personal" && usage.personal.truncated
-        ? `Personal memory is over its ${usage.personal.maxBytes / 1024} KB limit (${formatKb(usage.personal.bytes)} / ${usage.personal.maxBytes / 1024} KB), so the end of your personal memory is left out.`
+    (tab === "team" || tab === "project") && savedUsage.shared.truncated
+      ? `Shared memory (Team + Project) is over its ${savedUsage.shared.maxBytes / 1024} KB limit (${formatKb(savedUsage.shared.bytes)} / ${savedUsage.shared.maxBytes / 1024} KB), so the end of shared memory is left out. Personal memory is unaffected.`
+      : tab === "personal" && savedUsage.personal.truncated
+        ? `Personal memory is over its ${savedUsage.personal.maxBytes / 1024} KB limit (${formatKb(savedUsage.personal.bytes)} / ${savedUsage.personal.maxBytes / 1024} KB), so the end of your personal memory is left out.`
         : null;
+  const draftBucketWarning = (scope: MemoryScope): string | null => {
+    const isShared = scope === "team" || scope === "project";
+    const bucket = isShared ? usage.shared : usage.personal;
+    if (!bucket.truncated) return null;
+    return isShared
+      ? `This change puts shared memory (Team + Project) over its ${bucket.maxBytes / 1024} KB limit (${formatKb(bucket.bytes)} / ${bucket.maxBytes / 1024} KB), so the end of shared memory will be left out. Personal memory is unaffected.`
+      : `This change puts personal memory over its ${bucket.maxBytes / 1024} KB limit (${formatKb(bucket.bytes)} / ${bucket.maxBytes / 1024} KB), so the end of your personal memory will be left out.`;
+  };
   const editBlocked = !canPush
     ? "This connection cannot push to the team repository."
     : view.viewer.login === null
@@ -307,6 +321,7 @@ function MemoryDocuments(props: {
                 editBlocked={editBlocked}
                 saving={saving === document.scope}
                 failure={failures[document.scope] ?? null}
+                bucketWarning={draftBucketWarning(document.scope)}
                 pullRequest={pullRequests[document.scope]}
                 onEditsChange={(edits) => changeDraft(document, edits)}
                 onBeginEdit={() => pinDraft(document)}
