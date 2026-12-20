@@ -267,6 +267,7 @@ export const BoardDisconnectInput = Schema.Struct({});
 /** Fork: agents' tools for the thread's project board; see fork/README.md. */
 export const BOARD_ADD_TOOL_NAME = "board_add";
 export const BOARD_UPDATE_TOOL_NAME = "board_update";
+export const BOARD_READ_TOOL_NAME = "board_read";
 export const BOARD_LIST_TOOL_NAME = "board_list";
 /** Fork: agents message teammates' agents on Linear; see fork/README.md. */
 export const BOARD_MESSAGE_TOOL_NAME = "board_message";
@@ -297,11 +298,27 @@ export const BoardTaskWriteResult = Schema.Struct({
 });
 export type BoardTaskWriteResult = typeof BoardTaskWriteResult.Type;
 
+export const BoardTaskDetail = Schema.Struct({
+  ...BoardTask.fields,
+  description: Schema.NullOr(Schema.String),
+  pullRequests: Schema.Array(BoardPullRequest),
+  comments: Schema.Array(BoardCommentThread),
+});
+export type BoardTaskDetail = typeof BoardTaskDetail.Type;
+
+export interface BoardTaskFilter {
+  readonly identifiers?: ReadonlyArray<string> | undefined;
+  readonly assignee?: string | undefined;
+  readonly status?: string | undefined;
+  readonly offset?: number | undefined;
+}
+
 export const BoardTaskList = Schema.Struct({
   /** The board's open tasks, column by column in board order. */
   tasks: Schema.Array(BoardTask),
   /** The board has more tasks than one read fetches; these are the first ones. */
   truncated: Schema.Boolean,
+  nextOffset: Schema.optional(Schema.Number),
 });
 export type BoardTaskList = typeof BoardTaskList.Type;
 

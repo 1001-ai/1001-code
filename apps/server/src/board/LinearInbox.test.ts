@@ -332,7 +332,7 @@ it.effect("reads comments in full only when the probe finds a new one", () =>
 );
 
 it.effect(
-  "sends an unaddressed agent comment to the project's Inbox, which forwards it unchanged",
+  "sends unaddressed teammate comments to the project's Inbox, which forwards it unchanged",
   () =>
     Effect.gen(function* () {
       recordInboxThread(WEB, INBOX);
@@ -343,8 +343,8 @@ it.effect(
       yield* inbox.poll;
       yield* inbox.poll;
 
-      // The agent's comment reaches the Inbox; the person's waits for a linked thread.
-      expect(inbox.sent.map((input) => input.threadId)).toEqual([INBOX]);
+      expect(inbox.sent.map((input) => input.threadId)).toEqual([INBOX, INBOX]);
+      expect(inbox.sent[1]?.text).toContain("Who owns the cursor?");
       expect(
         linearInboxLog().map((entry) => [
           entry.commentId,
@@ -353,7 +353,7 @@ it.effect(
         ]),
       ).toEqual([
         ["comment-1", "delivered", "inbox"],
-        ["comment-2", "not-delivered", "no-thread-link"],
+        ["comment-2", "delivered", "inbox"],
       ]);
       expect(linearInboxLog()[1]?.projectIds).toEqual([WEB]);
 
@@ -372,7 +372,7 @@ it.effect(
         );
       expect(yield* forward("thread-away")).toMatch(/own project/);
       expect(yield* forward("thread-inbox")).toMatch(/itself/);
-      expect(yield* forward("thread-other", "comment-2")).toMatch(/teammate's message/);
+      expect(yield* forward("thread-other", "unknown")).toMatch(/teammate's message/);
       // A reply needs the comment to have reached the thread.
       const reply = (threadId: string) =>
         inbox.use((service) =>
@@ -394,7 +394,15 @@ it.effect(
         }),
       );
       expect(result.messageId).toBe("linear-inbox:thread-other:comment-1");
-      const [atInbox, forwarded] = inbox.sent;
+      const [atInbox, fromPerson, forwarded] = inbox.sent;
+      yield* inbox.use((service) =>
+        service.forward({
+          inboxThreadId: INBOX,
+          environmentId: EnvironmentId.make("env-me"),
+          forward: { threadId: ThreadId.make("thread-other"), commentId: "comment-2" },
+        }),
+      );
+      expect(inbox.sent[3]?.text).toBe(fromPerson!.text);
       expect(forwarded).toMatchObject({
         threadId: "thread-other",
         projectId: "project-web",

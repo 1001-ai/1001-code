@@ -12,6 +12,8 @@ import {
   type BoardPriority,
   type BoardPullRequest,
   type BoardTask,
+  type BoardTaskFilter,
+  type BoardTaskList,
   type BoardThreadLink,
   type BoardUser,
   type BoardWorkflowState,
@@ -62,6 +64,13 @@ const USER_FIELDS = "id name displayName avatarUrl isMe";
 const HOSTED_THREAD_LINK = JSON.stringify(`${DEFAULT_HOSTED_APP_URL}/threads/`);
 const THREAD_LINK_FILTER = `{ or: [{ url: { startsWith: "t3-thread://v2/" } }, { url: { startsWith: ${HOSTED_THREAD_LINK} } }] }`;
 
+const PULL_REQUEST_ATTACHMENTS = `attachments(
+        first: 20
+        filter: { and: [{ url: { notStartsWith: "t3-thread://" } }, { url: { notStartsWith: ${HOSTED_THREAD_LINK} } }] }
+      ) {
+        nodes { url sourceType metadata }
+      }`;
+
 export const ISSUES_QUERY = `query BoardIssues($filter: IssueFilter!, $first: Int!, $after: String) {
   issues(filter: $filter, first: $first, after: $after) {
     nodes {
@@ -80,26 +89,24 @@ export const ISSUES_QUERY = `query BoardIssues($filter: IssueFilter!, $first: In
       threadLinks: attachments(first: 10, filter: ${THREAD_LINK_FILTER}) {
         nodes { url createdAt creator { ${USER_FIELDS} } }
       }
-      attachments(
-        first: 20
-        filter: { and: [{ url: { notStartsWith: "t3-thread://" } }, { url: { notStartsWith: ${HOSTED_THREAD_LINK} } }] }
-      ) {
-        nodes { url sourceType metadata }
-      }
+      ${PULL_REQUEST_ATTACHMENTS}
     }
     pageInfo { hasNextPage endCursor }
   }
 }`;
+
+const TASK_FIELDS =
+  "id identifier title url state { name type } assignee { name displayName } project { name }";
 
 /** Comments come flat, replies included; the newest ones when there are more. */
 const COMMENT_PAGE_SIZE = 100;
 
 export const ISSUE_DETAIL_QUERY = `query BoardIssueDetail($id: String!) {
   issue(id: $id) {
-    id
-    identifier
+    ${TASK_FIELDS}
+    ${PULL_REQUEST_ATTACHMENTS}
     team { id }
-    project { id }
+    project { id name }
     description
     creator { ${USER_FIELDS} }
     threadLinks: attachments(first: 50, filter: ${THREAD_LINK_FILTER}) {
@@ -122,9 +129,6 @@ export const ISSUE_DETAIL_QUERY = `query BoardIssueDetail($id: String!) {
 export const COMMENT_CREATE_MUTATION = `mutation BoardComment($input: CommentCreateInput!) {
   commentCreate(input: $input) { success comment { id } }
 }`;
-
-const TASK_FIELDS =
-  "id identifier title url state { name type } assignee { name displayName } project { name }";
 
 export const ISSUE_CREATE_MUTATION = `mutation BoardIssueCreate($input: IssueCreateInput!) {
   issueCreate(input: $input) { success issue { ${TASK_FIELDS} } }
@@ -325,13 +329,24 @@ const LinearIssueComment = Schema.Struct({
 });
 type LinearIssueComment = typeof LinearIssueComment.Type;
 
+const LinearTask = Schema.Struct({
+  id: Schema.String,
+  identifier: Schema.String,
+  title: Schema.String,
+  url: Schema.String,
+  state: Schema.Struct({ name: Schema.String, type: Schema.String }),
+  assignee: Schema.NullOr(Schema.Struct({ name: Schema.String, displayName: Schema.String })),
+  project: Schema.NullOr(Schema.Struct({ name: Schema.String })),
+});
+type LinearTask = typeof LinearTask.Type;
+
 export const IssueDetailData = Schema.Struct({
   issue: Schema.NullOr(
     Schema.Struct({
-      id: Schema.String,
-      identifier: Schema.String,
+      ...LinearTask.fields,
+      attachments: LinearIssue.fields.attachments,
       team: Schema.Struct({ id: Schema.String }),
-      project: Schema.NullOr(Schema.Struct({ id: Schema.String })),
+      project: Schema.NullOr(Schema.Struct({ id: Schema.String, name: Schema.String })),
       description: Schema.NullOr(Schema.String),
       creator: Schema.NullOr(LinearUser),
       threadLinks: Nodes(
@@ -354,17 +369,6 @@ export const CommentCreateData = Schema.Struct({
     comment: Schema.Struct({ id: Schema.String }),
   }),
 });
-
-const LinearTask = Schema.Struct({
-  id: Schema.String,
-  identifier: Schema.String,
-  title: Schema.String,
-  url: Schema.String,
-  state: Schema.Struct({ name: Schema.String, type: Schema.String }),
-  assignee: Schema.NullOr(Schema.Struct({ name: Schema.String, displayName: Schema.String })),
-  project: Schema.NullOr(Schema.Struct({ name: Schema.String })),
-});
-type LinearTask = typeof LinearTask.Type;
 
 const IssuePayload = Schema.Struct({ success: Schema.Boolean, issue: Schema.NullOr(LinearTask) });
 export const IssueCreateData = Schema.Struct({ issueCreate: IssuePayload });
@@ -482,7 +486,7 @@ function boardStates(states: ReadonlyArray<LinearState>): ReadonlyArray<BoardWor
 const PULL_REQUEST_PATH = /^\/([^/]+)\/([^/]+)\/pull\/(\d+)\/?$/;
 
 /** A GitHub pull request link from Linear's GitHub integration or pasted by hand. */
-function boardPullRequest(attachment: LinearIssue["attachments"]["nodes"][number]) {
+export function boardPullRequest(attachment: LinearIssue["attachments"]["nodes"][number]) {
   if (!URL.canParse(attachment.url)) return null;
   const url = new URL(attachment.url);
   const fromGithub =
@@ -584,7 +588,7 @@ const boardComment = (comment: LinearIssueComment): BoardComment => ({
 });
 
 /** Top-level comments with their replies, oldest first; a reply whose comment was not read stands alone. */
-function boardCommentThreads(
+export function boardCommentThreads(
   comments: ReadonlyArray<LinearIssueComment>,
 ): ReadonlyArray<BoardCommentThread> {
   const sorted = comments.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -719,17 +723,43 @@ export const boardTask = (task: LinearTask): BoardTask => ({
 });
 
 /** The board's open tasks, column by column, as an agent lists them. */
-export function openBoardTasks(board: BoardData): ReadonlyArray<BoardTask> {
-  return board.columns
-    .filter((column) => !CLOSED_STATE_TYPES.has(column.state.type))
-    .flatMap((column) =>
-      column.issues.map((issue) => ({
+export function openBoardTasks(board: BoardData, filter: BoardTaskFilter = {}): BoardTaskList {
+  const normalize = (value: string) => value.trim().toLowerCase();
+  const ids = filter.identifiers && new Set(filter.identifiers.map(normalize));
+  const assignee = filter.assignee && normalize(filter.assignee);
+  const status = filter.status && normalize(filter.status);
+  const offset = filter.offset ?? 0;
+  const tasks: BoardTask[] = [];
+  let matched = 0;
+  let size = 0;
+  for (const { state, issues } of board.columns) {
+    if (CLOSED_STATE_TYPES.has(state.type) || (status && normalize(state.name) !== status))
+      continue;
+    for (const issue of issues) {
+      if (ids && !ids.has(normalize(issue.identifier))) continue;
+      if (
+        assignee &&
+        !(assignee === "me"
+          ? issue.assignee?.isMe
+          : issue.assignee && normalize(issue.assignee.name) === assignee)
+      )
+        continue;
+      if (matched++ < offset) continue;
+      const task = {
         identifier: issue.identifier,
         title: issue.title,
         url: issue.url,
-        status: { name: column.state.name, type: column.state.type },
+        status: { name: state.name, type: state.type },
         assignee: issue.assignee?.name ?? null,
         project: board.project?.name ?? null,
-      })),
-    );
+      };
+      // Leave room for MCP's envelope and providers that pretty-print the result.
+      size += JSON.stringify(task, null, 2).length;
+      if (size > 12_000 && tasks.length > 0) {
+        return { tasks, truncated: true, nextOffset: offset + tasks.length };
+      }
+      tasks.push(task);
+    }
+  }
+  return { tasks, truncated: board.truncated };
 }

@@ -267,7 +267,7 @@ const earlierInExchange = (comment: LinearComment) =>
 /**
  * Which local threads a comment may be for, in order: the reply address the viewer's agent left
  * earlier in the exchange, a thread here the comment itself links, then the issue's linked
- * thread (not on the viewer's own Agent inbox task). An agent comment none of them takes goes to
+ * thread (not on the viewer's own Agent inbox task). A comment none of them takes goes to
  * the Inbox; the caller decides that.
  */
 export function routeComment(

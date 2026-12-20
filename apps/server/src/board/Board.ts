@@ -12,6 +12,8 @@ import {
   type BoardSignIn,
   type BoardSnapshot,
   type BoardTaskList,
+  type BoardTaskDetail,
+  type BoardTaskFilter,
   type BoardTaskWriteResult,
   type ProjectId,
   type TeamCatalogLinear,
@@ -83,6 +85,8 @@ import {
   ViewerData,
   boardColumns,
   boardIssueDetail,
+  boardPullRequest,
+  boardCommentThreads,
   boardTask,
   commentAuthor,
   hasThreadLink,
@@ -164,9 +168,14 @@ export class Board extends Context.Service<
     readonly updateTask: (
       input: BoardUpdateTaskInput,
     ) => Effect.Effect<BoardTaskWriteResult, BoardError | BoardInputError>;
+    readonly readTask: (
+      projectId: ProjectId,
+      identifier: string,
+    ) => Effect.Effect<BoardTaskDetail, BoardError>;
     /** The project board's open tasks, from a read in the last few seconds. */
     readonly listTasks: (
       projectId: ProjectId,
+      filter?: BoardTaskFilter,
     ) => Effect.Effect<BoardTaskList, BoardError | BoardInputError>;
     /** Each local project whose catalog entry names a Linear team, with that team. */
     readonly linearProjects: Effect.Effect<ReadonlyArray<LinearMappedProject>>;
@@ -1323,8 +1332,22 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const readTask: Board["Service"]["readTask"] = Effect.fn("Board.readTask")(
+    function* (projectId, identifier) {
+      const { issue } = yield* readIssue({ projectId, issueId: identifier.trim().toUpperCase() });
+      return {
+        ...boardTask(issue),
+        description: issue.description,
+        pullRequests: issue.attachments.nodes.flatMap(
+          (attachment) => boardPullRequest(attachment) ?? [],
+        ),
+        comments: boardCommentThreads(issue.comments.nodes),
+      };
+    },
+  );
+
   const listTasks: Board["Service"]["listTasks"] = Effect.fn("Board.listTasks")(
-    function* (projectId) {
+    function* (projectId, filter) {
       const snapshot = yield* read(projectId);
       switch (snapshot.status) {
         case "not-connected":
@@ -1334,7 +1357,7 @@ const make = Effect.gen(function* () {
         case "failed":
           return yield* new BoardError(snapshot.failure);
         case "ready":
-          return { tasks: openBoardTasks(snapshot.board), truncated: snapshot.board.truncated };
+          return openBoardTasks(snapshot.board, filter);
       }
     },
   );
@@ -1485,6 +1508,7 @@ const make = Effect.gen(function* () {
     addTask,
     updateTask,
     listTasks,
+    readTask,
     linearProjects,
     message,
     reply,

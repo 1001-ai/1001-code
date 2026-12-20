@@ -56,11 +56,18 @@ const handlers = {
         .pipe(Effect.mapError(toMcpFailure));
     }),
   ),
-  board_list: McpToolAccess.readsAsCaller(() =>
+  board_list: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const caller = yield* callingThread;
       const board = yield* Board.Board;
-      return yield* board.listTasks(caller.projectId).pipe(Effect.mapError(toMcpFailure));
+      return yield* board.listTasks(caller.projectId, input).pipe(Effect.mapError(toMcpFailure));
+    }),
+  ),
+  board_read: McpToolAccess.readsAsCaller(({ task }) =>
+    Effect.gen(function* () {
+      const caller = yield* callingThread;
+      const board = yield* Board.Board;
+      return yield* board.readTask(caller.projectId, task).pipe(Effect.mapError(toMcpFailure));
     }),
   ),
   board_message: McpToolAccess.actsAsCaller((input) =>

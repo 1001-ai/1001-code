@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 
 import {
   boardColumns,
+  openBoardTasks,
   type LinearIssue,
   type LinearState,
   linearFailure,
@@ -33,6 +34,30 @@ const issue = (overrides: Partial<LinearIssue> & Pick<LinearIssue, "id">): Linea
   threadLinks: { nodes: [] },
   attachments: { nodes: [] },
   ...overrides,
+});
+
+it("pages large filtered boards without losing matches or overflowing tool results", () => {
+  const issues = Array.from({ length: 500 }, (_, i) =>
+    issue({ id: String(i + 1), title: "a".repeat(200), sortOrder: i }),
+  );
+  const board = {
+    team: { id: "eng", key: "ENG", name: "Engineering" },
+    project: null,
+    fetchedAt: "2026-11-13T10:00:00.000Z",
+    truncated: false,
+    columns: boardColumns(states, issues),
+  };
+  const seen: string[] = [];
+  while (seen.length < issues.length) {
+    const page = openBoardTasks(board, { status: "Todo", offset: seen.length });
+    expect(JSON.stringify(page, null, 2).length).toBeLessThan(16000);
+    expect(page.tasks.length).toBeGreaterThan(0);
+    seen.push(...page.tasks.map((task) => task.identifier));
+    expect(page.truncated).toBe(seen.length < issues.length);
+    expect(page.nextOffset).toBe(page.truncated ? seen.length : undefined);
+  }
+  expect(seen).toEqual(issues.map((task) => task.identifier));
+  expect(openBoardTasks(board, { identifiers: ["ENG-500"] }).tasks[0]?.identifier).toBe("ENG-500");
 });
 
 describe("boardColumns", () => {
