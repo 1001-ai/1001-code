@@ -2979,6 +2979,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
             url: "http://127.0.0.1:43123/mcp",
             http_headers: { Authorization: "Bearer fixture" },
             enabled_tools: LOCKED_AGENT_TOOL_NAMES.inbox,
+            tools: {
+              t3_thread_launch: { approval_mode: "approve" },
+              t3_thread_send: { approval_mode: "approve" },
+            },
             omit_tools_from: ["code_mode", "deferred"],
             tool_timeout_sec: 3900,
           },
