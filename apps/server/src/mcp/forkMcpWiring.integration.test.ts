@@ -147,6 +147,21 @@ it.effect(
               }),
               Layer.mock(AssetSigner)({}),
               Layer.mock(Board.Board)({
+                readTask: (pid, identifier) =>
+                  Effect.sync(() => {
+                    calls.push(`board_read:${pid}:${identifier}`);
+                    return {
+                      identifier,
+                      title: "Login",
+                      url: "https://acme.test/ENG-1",
+                      status: { name: "Todo", type: "unstarted" },
+                      assignee: null,
+                      project: null,
+                      description: "Fix login",
+                      pullRequests: [],
+                      comments: [],
+                    };
+                  }),
                 listTasks: (pid) =>
                   Effect.sync(() => {
                     calls.push(`board_list:${pid}`);
@@ -399,6 +414,10 @@ it.effect(
           ).toBe(INBOX_LAUNCH_NEEDS_WORKTREE);
           expect(yield* inboxSession.listed).toEqual(expectedInboxTools);
           expect((yield* inboxSession.call("board_list")).result?.isError).not.toBe(true);
+          expect(
+            (yield* inboxSession.call("board_read", { task: "ENG-1" })).result?.structuredContent,
+          ).toMatchObject({ description: "Fix login" });
+          expect(calls).toContain(`board_read:${projectId}:ENG-1`);
           const propose = yield* inboxSession.call("memory_propose", {
             text: "Prefer small PRs.",
             reason: "User asked.",

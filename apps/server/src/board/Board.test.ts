@@ -421,6 +421,13 @@ const detailAnswer = (id: string, teamId: string, linked = true): Answer => ({
         identifier: `ENG-${id}`,
         team: { id: teamId },
         project: null,
+        title: "Login",
+        url: "https://linear.app/acme/issue/ENG-1",
+        state: { name: "Done", type: "completed" },
+        assignee: { name: "Dana", displayName: "dana" },
+        attachments: {
+          nodes: [{ url: "https://github.com/acme/web/pull/42", sourceType: null, metadata: null }],
+        },
         description: "Fix the **login** flow.",
         creator: { id: "u1", name: "Dana Kim", displayName: "dana", avatarUrl: null, isMe: true },
         threadLinks: {
@@ -1074,6 +1081,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Board", (it) => 
     return connected(
       (board, linear) =>
         Effect.gen(function* () {
+          expect(yield* board.readTask(PROJECT_ID, "eng-1")).toMatchObject({
+            identifier: "ENG-1",
+            description: "Fix the **login** flow.",
+            status: { name: "Done" },
+            assignee: "Dana",
+            pullRequests: [{ number: 42 }],
+            comments: expect.arrayContaining([
+              expect.objectContaining({ body: "Linked a pull request." }),
+            ]),
+          });
+          expect(yield* board.readTask(PROJECT_ID, "ENG-9").pipe(Effect.flip)).toMatchObject({
+            reason: "issue-not-found",
+          });
           expect(yield* board.issueDetail({ projectId: PROJECT_ID, issueId: "1" })).toEqual({
             description: "Fix the **login** flow.",
             creator: { id: "u1", name: "Dana Kim", avatarUrl: null, isMe: true },
@@ -1113,7 +1133,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Board", (it) => 
             linkedThreadId: "thread-mine",
           });
           expect(
-            linear.calls.find((call) => call.operation === "BoardIssueDetail")?.variables,
+            linear.calls.findLast((call) => call.operation === "BoardIssueDetail")?.variables,
           ).toEqual({ id: "1" });
           expect(
             yield* board.issueDetail({ projectId: PROJECT_ID, issueId: "9" }).pipe(Effect.flip),
@@ -1127,7 +1147,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Board", (it) => 
           ? answer(operation, variables)
           : variables.id === "gone"
             ? { body: { data: { issue: null } } }
-            : detailAnswer(String(variables.id), variables.id === "9" ? "team-2" : team.id),
+            : detailAnswer(
+                String(variables.id).replace(/^ENG-/, ""),
+                ["9", "ENG-9"].includes(String(variables.id)) ? "team-2" : team.id,
+              ),
       undefined,
       {
         getThreadShell: (threadId) =>
@@ -1967,6 +1990,17 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("Board", (it) => 
     connected(
       (board) =>
         Effect.gen(function* () {
+          expect(
+            (yield* board.listTasks(PROJECT_ID, {
+              identifiers: ["eng-1", "ENG-3"],
+              status: "todo",
+              assignee: "me",
+            })).tasks.map((task) => task.identifier),
+          ).toEqual(["ENG-1"]);
+          expect(
+            (yield* board.listTasks(PROJECT_ID, { identifiers: ["ENG-3"], assignee: "Dana Kim" }))
+              .tasks,
+          ).toEqual([]);
           expect(yield* board.listTasks(PROJECT_ID)).toEqual({
             tasks: [
               {

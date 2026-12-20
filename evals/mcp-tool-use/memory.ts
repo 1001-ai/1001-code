@@ -6,6 +6,7 @@
  */
 import {
   BOARD_LIST_TOOL_NAME,
+  BOARD_READ_TOOL_NAME,
   buildMemoryBlock,
   type LockedAgentKind,
   lockedAgentToolAllowed,
@@ -83,11 +84,13 @@ const listed = (tools: Record<string, Tool.Any>, kind?: LockedAgentKind) =>
 export const memoryTools = (setup: MemorySetup) =>
   setup.inboxAgent === true
     ? {
-        // The thread tools are T3's own and come with them; the Board's list, memory and the
+        // The thread tools are T3's own and come with them; the Board's reads, memory and the
         // forward join here.
         loaded: [
-          ...listed(BoardToolkit.tools).filter(
-            (tool) => tool.name === `mcp__t3-code__${BOARD_LIST_TOOL_NAME}`,
+          ...listed(BoardToolkit.tools).filter((tool) =>
+            [BOARD_LIST_TOOL_NAME, BOARD_READ_TOOL_NAME].some(
+              (name) => tool.name === `mcp__t3-code__${name}`,
+            ),
           ),
           ...listed(MemoryToolkit.tools, "inbox"),
           ...listed(InboxAgentToolkit.tools),

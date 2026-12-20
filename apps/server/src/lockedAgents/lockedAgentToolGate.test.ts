@@ -66,6 +66,7 @@ const NAMED_TOOLS = [
   "t3_thread_search",
   "t3_project_list",
   "board_list",
+  "board_read",
   "memory_propose",
   "memory_withdraw",
   "t3_thread_send",
@@ -299,6 +300,7 @@ it.effect(
         const inbox = yield* session(INBOX);
         expect(yield* inbox.listed).toEqual([
           "board_list",
+          "board_read",
           "inbox_forward",
           "memory_propose",
           "memory_withdraw",
@@ -390,6 +392,7 @@ it.effect(
           const deferredInbox = yield* session(INBOX, exposure);
           expect(yield* deferredInbox.listed).toEqual([
             "board_list",
+            "board_read",
             "inbox_forward",
             "memory_propose",
             "memory_withdraw",

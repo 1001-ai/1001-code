@@ -405,6 +405,7 @@ it("gives an inbox agent case its instructions, the project memory and its tools
   const loaded = base.nativeTools.map((tool) => tool.name);
   assert.includeMembers(loaded, [
     "mcp__t3-code__board_list",
+    "mcp__t3-code__board_read",
     "mcp__t3-code__memory_propose",
     "mcp__t3-code__inbox_forward",
   ]);

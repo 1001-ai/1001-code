@@ -61,7 +61,7 @@ import {
 
 /**
  * Delivers teammates' Linear comments into local threads (see `routeComment`) as queued messages,
- * and an agent comment no thread takes to the Inbox of the project its team maps to (waiting a day
+ * and a comment no thread takes to the Inbox of the project its team maps to (waiting a day
  * for that Inbox when the project has none yet). Each delivery and skip is logged for the Inbox
  * digest; the log decides what a thread may answer.
  */
@@ -155,7 +155,7 @@ const encodeState = Schema.encodeSync(InboxState);
 
 /** A comment whose delivery failed this many times is dropped. */
 const MAX_DELIVERY_ATTEMPTS = 5;
-/** How long an agent comment waits for its project's Inbox to be made. */
+/** How long a comment waits for its project's Inbox to be made. */
 const INBOX_WAIT_MS = 24 * 60 * 60_000;
 
 /** Stands in for a sender whose comment links no thread, so clients still show its name. */
@@ -459,8 +459,7 @@ const make = Effect.gen(function* () {
       if (found === null && candidate.via === "issue-link") missing = true;
     }
     if (target === null) {
-      if (route.kind !== "agent")
-        return yield* skipped(missing ? "thread-missing" : "no-thread-link");
+      if (missing && route.kind !== "agent") return yield* skipped("thread-missing");
       const [projectId, ...others] = projectIds;
       if (projectId === undefined) return yield* skipped("no-project");
       if (others.length > 0) return yield* skipped("several-projects");

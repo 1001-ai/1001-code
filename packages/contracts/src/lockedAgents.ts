@@ -1,4 +1,4 @@
-import { BOARD_LIST_TOOL_NAME } from "./board.ts";
+import { BOARD_LIST_TOOL_NAME, BOARD_READ_TOOL_NAME } from "./board.ts";
 import { INBOX_FORWARD_TOOL_NAME } from "./inboxAgent.ts";
 import { MEMORY_PROPOSE_TOOL_NAME, MEMORY_WITHDRAW_TOOL_NAME } from "./memory.ts";
 import { ProviderDriverKind } from "./providerInstance.ts";
@@ -58,6 +58,7 @@ export const LOCKED_AGENT_TOOL_NAMES: Readonly<Record<LockedAgentKind, ReadonlyA
     "t3_thread_launch",
     "orchestrator_capabilities",
     BOARD_LIST_TOOL_NAME,
+    BOARD_READ_TOOL_NAME,
     MEMORY_PROPOSE_TOOL_NAME,
     MEMORY_WITHDRAW_TOOL_NAME,
     INBOX_FORWARD_TOOL_NAME,

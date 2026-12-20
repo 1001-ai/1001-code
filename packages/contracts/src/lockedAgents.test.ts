@@ -79,6 +79,7 @@ describe("lockedAgents", () => {
       "t3_thread_launch",
       "orchestrator_capabilities",
       "board_list",
+      "board_read",
       "memory_propose",
       "memory_withdraw",
       "inbox_forward",
