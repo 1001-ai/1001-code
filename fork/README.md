@@ -661,8 +661,8 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 
 ### Working threads above Active on web and desktop
 
-- **Where** — `apps/web/src/components/Sidebar.tsx`, `Sidebar.drag.ts`, `Sidebar.logic.ts`, `Sidebar.logic.test.ts` and `docs/user/thread-sidebar.md`.
-- **Why** — Running threads should be visible without scrolling past finished work. Working opens by default after pins. The Active divider separates the two lists, and only Snoozed and Settled use the spare space at the bottom.
+- **Where** — `apps/web/src/components/Sidebar.tsx`, `Sidebar.drag.ts`, `Sidebar.logic.ts`, `Sidebar.logic.test.ts`, `Sidebar.browser.test.tsx`, `sidebar/SidebarListMarkers.tsx`, `sidebar/SidebarThreadGroup.tsx` and `docs/user/thread-sidebar.md`.
+- **Why** — Running threads should be visible without scrolling past finished work. Working opens by default after pins. The Working chart samples both full section counts locally. Active doubles as the drag boundary, even when collapsed. Keep pending requests visible and hidden threads in drop order but out of keyboard navigation. Only Snoozed and Settled use the spare space at the bottom.
 - **On conflict** — Keep the visible order, keyboard order and drag preview in sync. Skip Working when collecting drag destinations and order keys, but continue through Active. Keep upstream's thread classification, group placement and project folders.
 - **Check** — From `apps/web`, run `vp test run src/components/Sidebar.logic.test.ts src/components/Sidebar.drag.test.ts src/components/Sidebar.browser.test.tsx`.
 

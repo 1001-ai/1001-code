@@ -231,7 +231,7 @@ export type SidebarListItem =
       readonly section: SidebarSection;
       /** The thread group this row lists under. */
       readonly group?: string;
-      /** A member of a collapsed group. It keeps its place in the order and draws no row. */
+      /** A collapsed group or shelf keeps this thread in drop order without drawing a row. */
       readonly hidden?: true;
     }
   | {

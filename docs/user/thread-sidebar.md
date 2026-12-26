@@ -41,7 +41,9 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are running or waiting on subagents, watched PRs, or monitors appear in **Working**. On web and desktop, Working starts expanded between Pinned and Active and remembers when you collapse it. On mobile it sits below Active. Threads return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are running or waiting on subagents, watched PRs, or monitors appear in **Working**. On web and desktop, Working starts expanded between Pinned and Active. On mobile it sits below Active. Threads return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+
+On web and desktop, a chart above **Working** tracks the two section counts while threads are working. Blue shows **Working** and green shows **Active**. Both sections remember whether you left them open. When you collapse **Active**, the open thread and threads that need your input stay visible.
 
 A thread also comes back when the agent asks you questions in its reply while it keeps working; it shows **Input** until you open it or reply, then returns to the Working section if work is still running.
 
