@@ -97,7 +97,8 @@ interface TimelineEntry {
   readonly id: TurnItemId;
   readonly runId: RunId;
   readonly text: string;
-  readonly type: "assistant_message" | "error";
+  readonly type: "assistant_message" | "error" | "dynamic_tool";
+  readonly output?: unknown;
 }
 
 interface BoxThread {
@@ -522,7 +523,7 @@ const boxToolkitLayer = (thread: BoxThread) => {
           .filter((entry) => entry.position > (options.afterPosition ?? -1))
           .slice(0, yield* Ref.get(thread.pageSize));
         return {
-          items: matching.map(({ id, runId: itemRunId, text, position, type }) => ({
+          items: matching.map(({ id, runId: itemRunId, text, position, type, ...rest }) => ({
             position,
             visibility: "local" as const,
             sourceThreadId: threadId,
@@ -544,12 +545,14 @@ const boxToolkitLayer = (thread: BoxThread) => {
               updatedAt: DateTime.makeUnsafe(0),
               ...(type === "error"
                 ? { type, failure: { message: text } }
-                : {
-                    type: "assistant_message" as const,
-                    messageId: MessageId.make(`message:${id}`),
-                    text,
-                    streaming: false,
-                  }),
+                : type === "dynamic_tool"
+                  ? { type, toolName: "preview_snapshot", input: {}, ...rest }
+                  : {
+                      type: "assistant_message" as const,
+                      messageId: MessageId.make(`message:${id}`),
+                      text,
+                      streaming: false,
+                    }),
             } as never,
           })),
           totalItems: replies.length + 1,
@@ -1088,6 +1091,64 @@ const captureThreadReads = (
   };
   return { reads, fetch };
 };
+
+it.effect(
+  "forwards bounded screenshot blocks from linked activity without encoding them into text",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const thread = yield* makeBoxThread;
+        const threadId = ThreadId.make("thread:box");
+        yield* Ref.set(thread.launched, threadId);
+        const png =
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        const image = { type: "image", mimeType: "image/png", data: png };
+        const fullBudget = Buffer.alloc(4 * 1024 * 1024);
+        fullBudget.write(png, "base64");
+        yield* Ref.set(thread.timeline, [
+          {
+            id: TurnItemId.make("shot"),
+            runId: boxRunId,
+            type: "dynamic_tool",
+            text: "",
+            output: {
+              content: [
+                { ...image, mimeType: "image/jpeg" },
+                image,
+                { ...image, data: fullBudget.toString("base64") },
+                image,
+                image,
+                image,
+                image,
+              ],
+            },
+          },
+        ]);
+        const b = yield* serveBox(thread);
+        const offers = yield* SubscriptionRef.make<
+          ReadonlyArray<ProviderContinuationRequests.ProviderContinuationRequest>
+        >([]);
+        const a = yield* makeLaptop(yield* SqlitePersistence.layerMemory.pipe(Layer.build), offers);
+        yield* linkTo(a.links, b, "full-access");
+        yield* seedParent(a);
+        const args = { threadId, environmentId: box.environmentId, view: "activity" };
+        const plain = yield* a.call("t3_thread_read", args);
+        expect(plain.content).toHaveLength(1);
+        expect(JSON.stringify(plain.content)).not.toContain(png);
+        const read = yield* a.call("t3_thread_read", { ...args, includeImages: true });
+        expect(read.structuredContent).toMatchObject({
+          imagePositions: [1, 1, 1, 1],
+          omittedImages: 3,
+        });
+        expect(JSON.stringify(read.structuredContent)).not.toContain(png);
+        expect(read.content).toHaveLength(5);
+        for (const block of read.content.slice(1)) {
+          expect(block).toMatchObject({ type: "image", mimeType: image.mimeType });
+          if (block.type === "image") expect(Buffer.from(block.data).toString("base64")).toBe(png);
+        }
+      }),
+    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
 
 it.effect("a task delegated to the box wakes the laptop's parent when it ends there", () =>
   Effect.scoped(

@@ -20,6 +20,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
+import { withPeerThreadImages } from "../mcp/threadReadImages.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 
 /** The only MCP protocol version a T3 Code `/mcp` registers. */
@@ -59,7 +60,12 @@ const ToolCallResponse = Schema.Struct({
   result: Schema.optional(
     Schema.Struct({
       content: Schema.Array(
-        Schema.Struct({ type: Schema.String, text: Schema.optional(Schema.String) }),
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optional(Schema.String),
+          data: Schema.optional(Schema.String),
+          mimeType: Schema.optional(Schema.String),
+        }),
       ),
       structuredContent: Schema.optional(Schema.Unknown),
       isError: Schema.optional(Schema.Boolean),
@@ -362,8 +368,15 @@ const make = Effect.gen(function* () {
         );
       }
       const success = Schema.fromJsonString(input.success);
+      const content = body.result.content;
       return yield* Schema.decodeEffect(success)(text).pipe(
-        Effect.map(Result.succeed),
+        Effect.map((value) =>
+          Result.succeed(
+            input.tool === "t3_thread_read" && input.arguments.includeImages === true
+              ? withPeerThreadImages(value, content)
+              : value,
+          ),
+        ),
         Effect.mapError(
           () =>
             new OrchestratorMcpFailure({
