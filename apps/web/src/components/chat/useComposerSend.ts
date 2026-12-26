@@ -1589,8 +1589,7 @@ export function useComposerSend(input: ComposerSendInput) {
     // Snapshot the next thread now; starting a turn can move this thread in the list.
     const advanceToNextThread =
       submissionIntent === "next" && !isLocalDraftThread
-        ? (planAdvanceToNextThread(scopeThreadRef(environmentId, threadIdForSend)) ??
-          handleNewThreadInActiveProject)
+        ? planAdvanceToNextThread(activeThread, handleNewThreadInActiveProject)
         : null;
     if (failure === null && compactBeforeSend) {
       const compactResult = await startThreadTurn({

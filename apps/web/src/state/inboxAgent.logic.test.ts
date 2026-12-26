@@ -1,7 +1,8 @@
-import { ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { planAdvanceToNextThread, registerAdvanceToNextThread } from "../advanceToNextThread";
 import {
   findInboxThread,
   INBOX_COMPOSER_PLACEHOLDER,
@@ -159,5 +160,24 @@ describe("inboxAgent.logic", () => {
     expect(withoutInboxThreads(withInbox)).toBe(withoutInboxThreads(withInbox));
     const plain = [chat];
     expect(withoutInboxThreads(plain)).toBe(plain);
+  });
+
+  it("send-and-next stays in the project Inbox even when the sidebar would open a draft", () => {
+    const environmentId = EnvironmentId.make("local");
+    const inbox = { environmentId, id: ThreadId.make("inbox"), source: shell("inbox") };
+    const chat = {
+      environmentId,
+      id: ThreadId.make("chat"),
+      source: shell("chat", { createdBy: "user" }),
+    };
+    const newDraft = () => {};
+    const unregister = registerAdvanceToNextThread(() => newDraft);
+    try {
+      expect(planAdvanceToNextThread(inbox, newDraft)).toBeNull();
+      expect(planAdvanceToNextThread(chat, newDraft)).toBe(newDraft);
+    } finally {
+      unregister();
+    }
+    expect(planAdvanceToNextThread(inbox, newDraft)).toBeNull();
   });
 });
