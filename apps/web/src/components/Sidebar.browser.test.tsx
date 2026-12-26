@@ -1154,7 +1154,7 @@ describe("sidebar thread card layout", () => {
     }
   });
 
-  it("shows the running subagents badge on a Working thread with no pending background tasks", async () => {
+  it("keeps open questions separate from Working threads and their subagent badges", async () => {
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -1213,6 +1213,13 @@ describe("sidebar thread card layout", () => {
     vi.mocked(useQuietThreadShells).mockReturnValue([
       workingWithSubagents,
       workingWithoutSubagents,
+      {
+        ...workingWithoutSubagents,
+        id: ThreadId.make("thread-question"),
+        title: "Open question",
+        openQuestionsAt: "2026-06-20T00:01:00.000Z",
+        lastVisitedAt: "2026-06-20T00:02:00.000Z",
+      },
     ]);
     vi.mocked(useThreadRouteTarget).mockReturnValue(null);
     vi.mocked(useHandleNewThread).mockReturnValue({
@@ -1233,6 +1240,15 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
+    const attention = screen.getByRole("button", { name: /^Needs you\s*1$/ });
+    const expanded = attention.element().getAttribute("aria-expanded") === "true";
+    if (!expanded) await userEvent.click(attention);
+    await expect
+      .element(screen.getByRole("button", { name: /Open question, Input/ }))
+      .toBeVisible();
+    await userEvent.click(attention);
+    await expect.element(screen.getByText("Open question")).not.toBeInTheDocument();
+    if (expanded) await userEvent.click(attention);
     const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
     if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
       await userEvent.click(workingToggle);

@@ -49,6 +49,7 @@ import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@
 
 import { DEFAULT_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, type Thread } from "../types";
 import { makeThreadFixture, type ThreadFixtureOverrides } from "../test-fixtures";
+import { threadNeedsYou } from "./sidebar/needsYou";
 import { resolveSidebarRouteReveal } from "./sidebar/routeReveal";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
@@ -541,6 +542,38 @@ describe("Working shelf (beta)", () => {
     ).toBe(false);
   });
 
+  it("keeps unresolved requests and usage limits visible after a visit, but clears seen failures", () => {
+    const failed = makeThreadFixture({
+      latestRun: { ...makeLatestRun(), status: "failed" },
+      runtime: { ...runtime, status: "failed" },
+    });
+    expect(threadNeedsYou(failed)).toBe(true);
+    const seen = { ...failed, lastVisitedAt: "2026-03-09T10:06:00.000Z" };
+    expect(threadNeedsYou(seen)).toBe(false);
+    expect(
+      threadNeedsYou({
+        ...seen,
+        runtime: { ...runtime, status: "failed", lastErrorClass: "usage_limit" },
+      }),
+    ).toBe(true);
+    expect(threadNeedsYou({ ...seen, openQuestionsAt: runtime.updatedAt, runtime })).toBe(true);
+    expect(threadNeedsYou({ ...seen, pendingSubagentRequest: "approval" })).toBe(true);
+    expect(threadNeedsYou({ ...seen, pendingGuestMessageCount: 1, runtime })).toBe(true);
+    expect(threadNeedsYou(makeThreadFixture({ ...idle, runtime: waiting.runtime }))).toBe(false);
+  });
+
+  it("only asks for a plan decision after the run has finished", () => {
+    const plan = makeThreadFixture({
+      ...idle,
+      interactionMode: "plan",
+      hasActionableProposedPlan: true,
+    });
+    expect(threadNeedsYou(plan)).toBe(true);
+    expect(
+      threadNeedsYou({ ...plan, runtime: { ...runtime, activeRunId: plan.latestRun!.runId } }),
+    ).toBe(false);
+  });
+
   describe("sortInboxThreadsByReturn", () => {
     const thread = (
       id: string,
@@ -582,6 +615,8 @@ describe("Working shelf (beta)", () => {
     const items: readonly SidebarListItem[] = [
       marker("pinned-header"),
       row("p1", "pinned"),
+      marker("attention-header"),
+      row("q1", "attention"),
       marker("working-header"),
       row("w1", "working"),
       marker("pinned-divider"),
@@ -591,7 +626,8 @@ describe("Working shelf (beta)", () => {
       row("s1", "settled"),
     ];
 
-    it("never drops into the Working shelf, and keeps it out of the inbox order", () => {
+    it("keeps Needs you and Working out of drop targets and inbox order", () => {
+      expect(resolveSidebarDropTarget(items, "a1", "q1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "a2", "p1")).toMatchObject({
         section: "pinned",

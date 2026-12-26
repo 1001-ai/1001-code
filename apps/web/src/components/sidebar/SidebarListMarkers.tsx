@@ -111,7 +111,12 @@ export function SidebarDragBoundary(props: {
 }
 
 export function SidebarSectionHeader(props: {
-  marker: "pinned-divider" | "working-header" | "snoozed-header" | "settled-header";
+  marker:
+    | "pinned-divider"
+    | "attention-header"
+    | "working-header"
+    | "snoozed-header"
+    | "settled-header";
   label: string;
   chart?: ReactNode;
   showActiveColor?: boolean;
@@ -139,6 +144,7 @@ export function SidebarSectionHeader(props: {
           <span
             className={cn(
               "font-normal tabular-nums",
+              props.marker === "attention-header" && "text-sidebar-attention",
               props.showActiveColor && "text-success-foreground",
               props.chart && "text-info-foreground",
             )}

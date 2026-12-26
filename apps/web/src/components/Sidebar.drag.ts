@@ -29,7 +29,10 @@ const isBottomShelf = (item: SidebarListItem | undefined) =>
 
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" &&
-  (item.marker === "pinned-divider" || item.marker === "working-header" || isBottomShelf(item));
+  (item.marker === "pinned-divider" ||
+    item.marker === "attention-header" ||
+    item.marker === "working-header" ||
+    isBottomShelf(item));
 
 /**
  * The row a dragged group is over. A heading and its member rows move as one block, which can be
@@ -209,6 +212,7 @@ export function createSidebarSortingStrategy(input: {
     const groups: Record<SidebarSection, Row[]> = {
       pinned: [],
       active: [],
+      attention: [],
       working: [],
       snoozed: [],
       settled: [],
@@ -227,7 +231,7 @@ export function createSidebarSortingStrategy(input: {
       if (item.kind === "thread" && item.hidden) continue;
       // Rows under a group heading have their own height.
       if (item.kind === "thread" && item.group === undefined) {
-        if (item.section === "pinned" || item.section === "active" || item.section === "working")
+        if (item.section !== "settled" && item.section !== "snoozed")
           cardHeight ??= rects[index]?.height;
         else slimHeight ??= rects[index]?.height;
       }
@@ -292,9 +296,11 @@ export function createSidebarSortingStrategy(input: {
     };
     marker("pinned-header");
     projected.push(...groups.pinned);
-    if (items.some((item) => item.kind === "marker" && item.marker === "working-header")) {
-      marker("working-header");
-      projected.push(...groups.working);
+    for (const shelf of ["attention", "working"] as const) {
+      if (items.some((item) => item.kind === "marker" && item.marker === `${shelf}-header`)) {
+        marker(`${shelf}-header`);
+        projected.push(...groups[shelf]);
+      }
     }
     marker("pinned-divider");
     section("active");
@@ -314,7 +320,8 @@ export function createSidebarSortingStrategy(input: {
       const fallback =
         item.kind === "thread" &&
         item.group === undefined &&
-        (item.section === "pinned" || item.section === "active" || item.section === "working")
+        item.section !== "settled" &&
+        item.section !== "snoozed"
           ? cardHeight
           : slimHeight;
       const moved =
