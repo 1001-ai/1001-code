@@ -1258,7 +1258,11 @@ describe("sidebar thread group collapse", () => {
   // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
   it("collapses a group in Snoozed without collapsing it in Active", async () => {
     using stack = new DisposableStack();
-    for (const key of ["t3code:sidebar:collapsed-groups", "t3code:sidebar:snoozed-expanded"]) {
+    for (const key of [
+      "t3code:sidebar:collapsed-groups",
+      "t3code:sidebar:snoozed-expanded",
+      "t3code:sidebar:active-expanded",
+    ]) {
       const previous = window.localStorage.getItem(key);
       stack.defer(() =>
         previous === null
@@ -1267,6 +1271,7 @@ describe("sidebar thread group collapse", () => {
       );
     }
     window.localStorage.removeItem("t3code:sidebar:collapsed-groups");
+    window.localStorage.setItem("t3code:sidebar:active-expanded", "true");
     window.localStorage.setItem("t3code:sidebar:snoozed-expanded", "true");
 
     const proj = project("t3code");
@@ -1286,7 +1291,8 @@ describe("sidebar thread group collapse", () => {
     vi.mocked(useProjects).mockReturnValue([proj]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
       thread("active-1", false),
-      thread("active-2", false),
+      { ...thread("active-2", false), hasPendingUserInput: true },
+      { ...thread("active-3", false), hasPendingApprovals: true },
       thread("snoozed-1", true),
       thread("snoozed-2", true),
     ]);
@@ -1320,6 +1326,14 @@ describe("sidebar thread group collapse", () => {
       )!;
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
+    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+
+    const active = screen.getByRole("button", { name: /^Active\s*3$/ });
+    await userEvent.click(active);
+    await expect.element(screen.getByText("active-1", { exact: true })).not.toBeInTheDocument();
+    await expect.element(screen.getByText("active-2", { exact: true })).toBeVisible();
+    await expect.element(screen.getByText("active-3", { exact: true })).toBeVisible();
+    await userEvent.click(active);
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
   });
 });
