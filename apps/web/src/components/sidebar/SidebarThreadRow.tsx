@@ -129,6 +129,7 @@ import {
   ThreadSearchPullRequestNumber,
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
+import { attentionReason } from "./needsYou";
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { StartedByAutomationIcon, StartedByAutomationLabel } from "../StartedByAutomation";
@@ -917,7 +918,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
+  const reason = props.section === "attention" ? attentionReason(thread) : null;
+  const status =
+    reason === "plan"
+      ? "input"
+      : (reason ?? resolveThreadListRowStatus({ ...thread, lastVisitedAt }));
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke =
@@ -957,7 +962,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             }
           : status === "input"
             ? {
-                label: gt({ context: "thread status: needs user input" })`Input`,
+                label:
+                  reason === "plan"
+                    ? messages(msg("Plan Ready"))
+                    : gt({ context: "thread status: needs user input" })`Input`,
                 icon: "input" as const,
                 className: "text-indigo-600 dark:text-indigo-300",
               }

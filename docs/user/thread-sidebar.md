@@ -41,11 +41,13 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Working section (beta)
 
-Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are running or waiting on subagents, watched PRs, or monitors appear in **Working**. On web and desktop, Working starts expanded between Pinned and Active. On mobile it sits below Active. Threads return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+Enabled by default (**Settings → General → Working section**, per device). Unpinned threads that are running or waiting on subagents, watched PRs, or monitors appear in **Working**. On mobile, Working sits below Active, and threads return to the top of Active when they finish, fail, or need input. Threads in a group (beta) stay with their group in Active or Pinned.
+
+On web and desktop, **Needs you** appears above **Working** when a thread has an unanswered question, a pending approval or guest request, a plan ready for review, an unseen failure, or a usage limit. The orange count includes requests from subagents. Opening a failed thread clears the failure from this section. A usage limit stays until resolved. A question stays until you answer, skip or dismiss it, or the agent withdraws it. You can collapse **Needs you** independently. The thread you have open stays visible.
 
 On web and desktop, a chart above **Working** tracks both counts while either section has threads. Blue shows **Working** and green shows **Active**. Both sections remember whether you left them open. When you collapse **Active**, the open thread and threads that need your input stay visible.
 
-A thread also comes back when the agent asks you questions in its reply while it keeps working; it shows **Input** until you open it or reply, then returns to the Working section if work is still running.
+On mobile, a running thread with new questions shows **Input** until you open it or reply, then returns to **Working** if work is still running.
 
 On web and desktop, drag a thread in **Active** to change its position. When a thread returns from **Working**, it goes to the top of **Active**. The other threads keep their order.
 
