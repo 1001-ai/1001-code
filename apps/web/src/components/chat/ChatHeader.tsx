@@ -28,7 +28,6 @@ import {
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
 import { Badge } from "../ui/badge";
-import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
@@ -38,7 +37,7 @@ import { canShareWithGuestAtom } from "./guestShareAvailability";
 import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
-import { ProjectFavicon } from "../ProjectFavicon";
+import { ProjectBreadcrumbMenu } from "../inboxAgent/ProjectBreadcrumbMenu";
 import {
   WorkspaceBreadcrumb,
   WorkspaceBreadcrumbItem,
@@ -286,31 +285,12 @@ export const ChatHeader = memo(function ChatHeader({
         {activeProject ? (
           <>
             <WorkspaceBreadcrumbItem className="shrink">
-              <SharedTooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    aria-label={gt`New thread in ${{ project: activeProjectName }}`}
-                    onClick={onNewThreadInProject}
-                    className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  />
-                }
-                label={
-                  <>
-                    <T>
-                      New thread in <Var>{activeProjectName}</Var>
-                    </T>
-                  </>
-                }
-              >
-                <ProjectFavicon project={activeProject} className="size-3.5" />
-                <MiddleTruncate
-                  data-slot="workspace-breadcrumb-text"
-                  value={activeProjectName ?? ""}
-                  showTitle={false}
-                  variant="cap-aligned"
-                />
-              </SharedTooltipTrigger>
+              <ProjectBreadcrumbMenu
+                project={activeProject}
+                name={activeProjectName ?? ""}
+                threadId={activeThreadId}
+                onNewThread={onNewThreadInProject}
+              />
             </WorkspaceBreadcrumbItem>
             <WorkspaceBreadcrumbSeparator>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>

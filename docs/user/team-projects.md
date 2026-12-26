@@ -342,8 +342,9 @@ you ask.
 ## Inbox
 
 Each project has an Inbox: one chat that sees all of the project's threads, for questions such
-as "what finished overnight?" or "which threads wait on me?". Open it from the sidebar or with
-**Open Inbox** in the command palette, in a thread of the project.
+as "what finished overnight?" or "which threads wait on me?". On web and desktop, select the project name
+at the top of a thread and choose **Inbox** or **New thread**. You can also open the Inbox
+from the sidebar or with **Open Inbox** in the command palette.
 
 - With project folders off, the **Projects** section at the top of the sidebar lists the
   projects you picked in the project filter, or all of them. Click a project to open its Inbox.
