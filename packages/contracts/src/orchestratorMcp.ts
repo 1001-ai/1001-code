@@ -505,6 +505,10 @@ export const OrchestratorMcpThreadReadInput = Schema.Struct({
   threadId: ThreadId,
   itemId: Schema.optional(TurnItemId),
   textOffset: Schema.optional(NonNegativeInt),
+  includeImages: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Return stored images (4 total, 4 MiB combined) in imagePositions order. Use activity for tool screenshots. No Markdown paths.",
+  }),
   view: Schema.optional(Schema.Literals(["messages", "activity"])),
   afterPosition: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(-1))),
   beforePosition: Schema.optional(NonNegativeInt),
@@ -604,6 +608,8 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   thread: OrchestratorMcpThreadDetail,
   recentRuns: Schema.Array(OrchestratorMcpThreadRun),
   items: Schema.Array(OrchestratorMcpThreadTimelineItem),
+  imagePositions: Schema.optional(Schema.Array(NonNegativeInt).check(Schema.isMaxLength(4))),
+  omittedImages: Schema.optional(NonNegativeInt),
   nextPosition: Schema.NullOr(NonNegativeInt),
   hasMore: Schema.Boolean,
   /** null when nothing is older than the page. Missing from peers that only read forward. */

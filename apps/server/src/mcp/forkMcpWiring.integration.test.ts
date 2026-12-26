@@ -2,6 +2,8 @@ import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ChatImageAttachment,
+  TurnItemId,
   EnvironmentId,
   LOCKED_AGENT_TOOL_NAMES,
   MessageId,
@@ -14,6 +16,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { HttpBody, HttpClient, HttpRouter } from "effect/http";
 
@@ -78,7 +81,7 @@ import { WorkspaceFolders } from "../workspace/WorkspaceFolders.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpSessionRegistry from "./McpSessionRegistry.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import { PreviewAutomationBroker } from "./PreviewAutomationBroker.ts";
 
 const environmentId = EnvironmentId.make("env-fork-mcp-wiring");
@@ -138,6 +141,26 @@ it.effect(
           issuedAt: 1,
         });
 
+        const config = yield* ServerConfig.ServerConfig;
+        const png =
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        const bytes = Buffer.from(png, "base64");
+        const shot = (owner: ThreadId, n: number) =>
+          ChatImageAttachment.make({
+            type: "image",
+            id: `${owner}-00000000-0000-4000-8000-00000000000${n}`,
+            name: "screen.png",
+            mimeType: "image/png",
+            sizeBytes: bytes.length,
+          });
+        const own = shot(CHAT, 1);
+        const foreign = shot(VOICE, 2);
+        const linked = shot(CHAT, 3);
+        const file = (image: ChatImageAttachment) => `${config.attachmentsDir}/${image.id}.png`;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFile(file(own), bytes);
+        yield* fs.writeFile(file(foreign), bytes);
+        yield* fs.symlink(file(foreign), file(linked));
         const calls: Array<string> = [];
         const serverLayer = McpHttpServer.layer.pipe(
           Layer.provide(
@@ -291,6 +314,43 @@ it.effect(
               Layer.mock(ThreadLaunchService)({}),
               Layer.mock(ThreadManagementService.ThreadManagementService)({
                 getThreadShell: (id) => Effect.succeed(shellFor(id)),
+                getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(chat)),
+                getRunCount: () => Effect.succeed(0),
+                getTimelinePage: () =>
+                  Effect.succeed({
+                    totalItems: 1,
+                    hasMore: false,
+                    hasEarlier: false,
+                    items: [
+                      {
+                        position: 0,
+                        visibility: "local",
+                        sourceThreadId: CHAT,
+                        sourceItemId: TurnItemId.make("reply"),
+                        item: {
+                          id: TurnItemId.make("reply"),
+                          threadId: CHAT,
+                          runId: chat.activeRunId,
+                          nodeId: null,
+                          providerThreadId: null,
+                          providerTurnId: null,
+                          nativeItemRef: null,
+                          parentItemId: null,
+                          ordinal: 0,
+                          status: "completed",
+                          title: null,
+                          startedAt: chat.createdAt,
+                          completedAt: chat.updatedAt,
+                          updatedAt: chat.updatedAt,
+                          type: "assistant_message",
+                          streaming: false,
+                          messageId: MessageId.make("reply"),
+                          text: `![linked](${file(foreign)})`,
+                          attachments: [foreign, linked, own],
+                        },
+                      },
+                    ],
+                  }),
                 getThreadRecords: (id) =>
                   Effect.succeed({
                     thread: shellFor(id),
@@ -317,7 +377,7 @@ it.effect(
               Layer.mock(Workflows)({}),
               Layer.mock(WorkspaceFolders)({}),
               ServerSettings.layerTest(),
-              ServerConfig.layerTest(process.cwd(), { prefix: "t3-fork-mcp-wiring-" }),
+              ServerConfig.layer(config),
               NodeSqliteClient.layer({ filename: ":memory:" }),
               HandoffTestkit.layerUnused,
             ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
@@ -378,6 +438,7 @@ it.effect(
                         readonly tools?: ReadonlyArray<{ readonly name: string }>;
                         readonly isError?: boolean;
                         readonly structuredContent?: unknown;
+                        readonly content?: ReadonlyArray<unknown>;
                       };
                     };
                   }),
@@ -413,6 +474,23 @@ it.effect(
             (yield* inboxSession.call("t3_thread_launch", { message: "Hello" })).error?.message,
           ).toBe(INBOX_LAUNCH_NEEDS_WORKTREE);
           expect(yield* inboxSession.listed).toEqual(expectedInboxTools);
+          const plain = yield* inboxSession.call("t3_thread_read", { threadId: CHAT });
+          expect(plain.result?.content).toEqual([
+            { type: "text", text: JSON.stringify(plain.result?.structuredContent) },
+          ]);
+          const read = yield* inboxSession.call("t3_thread_read", {
+            threadId: CHAT,
+            includeImages: true,
+          });
+          expect(read.result?.structuredContent).toMatchObject({
+            imagePositions: [0],
+            omittedImages: 2,
+          });
+          expect(JSON.stringify(read.result?.structuredContent)).not.toContain(png);
+          expect(read.result?.content).toEqual([
+            { type: "text", text: JSON.stringify(read.result?.structuredContent) },
+            { type: "image", mimeType: "image/png", data: png },
+          ]);
           expect((yield* inboxSession.call("board_list")).result?.isError).not.toBe(true);
           expect(
             (yield* inboxSession.call("board_read", { task: "ENG-1" })).result?.structuredContent,
@@ -551,5 +629,11 @@ it.effect(
         expect(calls).toContain("board_add:Check wiring");
         expect(calls).toContain("board_reply:c-1");
       }),
-    ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+    ).pipe(
+      Effect.provide(
+        ServerConfig.layerTest(process.cwd(), { prefix: "t3-fork-mcp-wiring-" }).pipe(
+          Layer.provideMerge(NodeHttpServer.layerTest),
+        ),
+      ),
+    ),
 );

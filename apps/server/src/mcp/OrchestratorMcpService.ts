@@ -78,6 +78,7 @@ import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import { threadPullRequestUpdatedAtMs } from "@t3tools/shared/threadPullRequests";
+import { omitToolOutputImageData } from "@t3tools/shared/toolOutput";
 import {
   normalizeThreadPullRequestKey,
   visibleThreadPullRequests,
@@ -95,6 +96,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ServerConfig from "../config.ts";
+import { threadReadImages } from "./threadReadImages.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import {
   SUBAGENT_RESULT_TURN_ITEM_TYPES,
@@ -1356,7 +1359,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return jsonText({
         toolName: item.toolName,
         input: withoutWebhookSigningSecret(item.input),
-        output: item.output,
+        output: omitToolOutputImageData(item.output),
       });
   }
 }
@@ -1493,6 +1496,9 @@ function timelineItemsWithinBudget(
 }
 
 const make = Effect.gen(function* () {
+  const attachmentsDir = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerConfig.ServerConfig),
+  )?.attachmentsDir;
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -4010,6 +4016,9 @@ const make = Effect.gen(function* () {
         thread,
         recentRuns,
         items,
+        ...(input.includeImages && (input.itemId === undefined || !input.textOffset)
+          ? yield* threadReadImages(page, attachmentsDir, newestFirst, messagesByThreadId)
+          : {}),
         nextPosition: items.at(-1)?.position ?? null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),
         earlierPosition: timeline.hasEarlier || start > 0 ? (items[0]?.position ?? null) : null,

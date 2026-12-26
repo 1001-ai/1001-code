@@ -787,3 +787,10 @@ One entry for each place this fork changes a file upstream owns, or replaces som
 - **Why:** usage limits can lack a reset time. Only a new failed run can trigger a paid continuation. The per-run command receipt makes duplicate delivery safe. The existing resume path carries unsent prompts and plans the switch using the instances' continuation keys.
 - **On conflict:** preserve opt-in, one hop from ChatGPT to a verified OpenAI API key, the billing notice and the live account check. Keep failover independent of timed recovery so turning it on cannot spend money on old failures.
 - **Check:** from `apps/server`, run `vp test run src/serverSettings.test.ts src/provider/{CodexProvider,ProviderInstanceRegistry}.test.ts src/orchestration-v2/{Adapters/CodexAdapterV2,runtimeLayer,ProviderSwitchService}.test.ts -t 'API failover|api-failover|workspace-credits|quota-details|authenticated Codex API-key fallback|retires the adapter only|distinguishes compatible and incompatible'`.
+
+### Thread reads can return stored screenshots
+
+- **Where:** `packages/contracts/src/orchestratorMcp.ts` declares the opt-in and image positions. `apps/server/src/mcp/OrchestratorMcpService.ts` passes only the returned page to `threadReadImages.ts` and strips image data from activity text. `mcp/toolkits/orchestrator/tools.ts` maps the bytes to MCP blocks. `peer/PeerMcpClient.ts` keeps those blocks across links. The tool list size is in `provider/agentContextBudget.json`.
+- **Why:** a reviewing agent needs the screenshot itself. Only the owning server can resolve stored attachments. A path in a reply grants no file access.
+- **On conflict:** keep image selection after access checks and pagination, including when upstream compacts a page. Preserve the count and byte limits across links and keep bytes out of structured content. Drop these hooks if upstream covers the same cases.
+- **Check:** from `apps/server`, run `vp test run src/mcp/forkMcpWiring.integration.test.ts src/peer/RemoteDelegation.test.ts src/provider/AgentContextBudget.test.ts`.
