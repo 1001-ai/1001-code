@@ -683,6 +683,8 @@ function useSidebarThreads(input: {
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
     snoozedShelfExpanded,
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
+    showWorkingShelf:
+      workingShelfEnabled && (workingThreads.length > 0 || activeThreads.length > 0),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     activeShelfExpanded,
@@ -1398,6 +1400,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSettledShelf,
     snoozedShelfExpanded,
     toggleSnoozedShelf,
+    showWorkingShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
     activeShelfExpanded,
@@ -2312,7 +2315,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
     const pinnedRows = rowsOf(pinnedThreads, "pinned");
     items.push(...pinnedRows);
-    if (workingThreads.length > 0) {
+    if (showWorkingShelf) {
       items.push({ kind: "marker", marker: "working-header" });
       items.push(...rowsOf(visibleWorkingThreads, "working"));
     }
@@ -4114,7 +4117,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               className="-mb-px"
                               label={gt({ context: "sidebar section" })`Active`}
                               count={activeThreads.length}
-                              showActiveColor={workingThreads.length > 0}
+                              showActiveColor={showWorkingShelf}
                               dragging={from !== null}
                               isDropTarget={dragTargetSection === "active"}
                               toggle={{

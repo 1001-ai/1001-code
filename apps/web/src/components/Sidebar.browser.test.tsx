@@ -560,6 +560,7 @@ describe("sidebar render isolation", () => {
         return ref.threadId === threads[2]!.id || ref.threadId === threads[3]!.id;
       }).length;
     await expect.element(row(0)).toHaveAttribute("aria-current", "page");
+    expect(screen.container.querySelector('[data-testid="sidebar-working-header"]')).toBeNull();
     const beforeSwitch = unaffectedRowRenders();
     expect(beforeSwitch).toBeGreaterThan(0);
 
@@ -1330,6 +1331,10 @@ describe("sidebar thread group collapse", () => {
 
     const active = screen.getByRole("button", { name: /^Active\s*3$/ });
     await userEvent.click(active);
+    await expect.element(screen.getByRole("button", { name: /^Working\s*0$/ })).toBeVisible();
+    expect(
+      screen.container.querySelectorAll('[data-testid="sidebar-working-header"] svg g'),
+    ).toHaveLength(2);
     await expect.element(screen.getByText("active-1", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("active-2", { exact: true })).toBeVisible();
     await expect.element(screen.getByText("active-3", { exact: true })).toBeVisible();
