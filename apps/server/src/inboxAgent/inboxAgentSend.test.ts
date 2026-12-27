@@ -179,7 +179,7 @@ const threadsWith = (options: ThreadSetup) => {
         })),
       ];
       return Effect.succeed({
-        runs: [{ id: runId, userMessageId: extra?.restarted ? messages[1]!.id : USER_MESSAGE }],
+        runs: [{ id: runId, userMessageId: messages[extra?.restarted ? 1 : 0]!.id }],
         messages: extra?.missingMessage ? [] : messages,
       });
     },
@@ -608,6 +608,79 @@ it.effect(
         yield* refusal(threads, "t3_thread_send", { threadId: OTHER_INBOX, mode: "queue" }),
       ).toBeNull();
     }),
+);
+
+it.effect("allows internal relays after PR checks pass or a merge, even across recovery", () =>
+  Effect.gen(function* () {
+    const pullRequest = {
+      host: "github.com",
+      repository: "example/repo",
+      number: 1,
+      watchStartedAt: "2026-01-01T00:00:00Z",
+      headSha: "abc1234",
+    };
+    const notice = {
+      id: MessageId.make("message:pr-watch:checks"),
+      createdBy: "agent",
+      creationSource: "server",
+      notification: {
+        source: { kind: "monitor", pullRequest },
+        outcome: "completed",
+        summary: "Checks passed",
+      },
+    } as const;
+    const relay = (
+      message: Partial<OrchestrationV2ConversationMessage>,
+      sender = SAME_PROJECT,
+    ): ThreadSetup => ({
+      ...sentBy(sender),
+      extraThreads: new Map([
+        [SAME_PROJECT, { shell: shell(SAME_PROJECT, "project-acme"), message }],
+        [
+          SCRATCH_THREAD,
+          { shell: shell(SCRATCH_THREAD, "project-scratch"), ...sentBy(SAME_PROJECT) },
+        ],
+      ]),
+    });
+    const merged = {
+      ...notice,
+      notification: {
+        ...notice.notification,
+        source: {
+          kind: "monitor",
+          pullRequest: { ...pullRequest, headSha: null, watchEnded: true },
+        },
+        summary: "Merged",
+      },
+    } as const;
+    for (const setup of [
+      relay(notice),
+      { ...relay(merged, SCRATCH_THREAD), recovery: { source: RunId.make("original") } },
+    ]) {
+      const threads = threadsWith(setup);
+      expect(
+        yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER }),
+      ).toBeNull();
+      expect(
+        yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE }),
+      ).toBeNull();
+    }
+    for (const setup of [
+      { message: notice },
+      relay({ ...notice, id: MessageId.make("message:unrelated") }),
+      relay({ ...notice, notification: { ...notice.notification, outcome: "updated" } }),
+      relay({ ...notice, notification: { ...notice.notification, source: { kind: "monitor" } } }),
+      { ...relay(notice), steers: [{ linkedSender: LINEAR_LINKED_SENDER }] },
+    ]) {
+      const threads = threadsWith(setup);
+      expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER })).toBe(
+        INBOX_SEND_NOT_ALLOWED,
+      );
+      expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
+        INBOX_LAUNCH_NOT_ALLOWED,
+      );
+    }
+  }),
 );
 
 it.effect("allows a reply to an earlier Inbox across several relays", () =>
