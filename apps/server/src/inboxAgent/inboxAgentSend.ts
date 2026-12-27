@@ -100,18 +100,35 @@ function isInternalAgentMessage(
   );
 }
 
-function isRestartNote(message: OrchestrationV2ConversationMessage, source: RunId): boolean {
+function isServerNote(message: TurnMessage): boolean {
   return (
     message.role === "user" &&
-    message.id === `message:restart-continuation:${source}` &&
     message.createdBy === "agent" &&
     message.creationSource === "server" &&
-    message.notification?.source.kind === "system" &&
     message.senderThreadId === undefined &&
     message.senderRunId === undefined &&
     message.linkedSender === undefined &&
     message.scheduledTaskId === undefined &&
     message.context?.guest === undefined
+  );
+}
+
+function isRestartNote(message: OrchestrationV2ConversationMessage, source: RunId): boolean {
+  return (
+    isServerNote(message) &&
+    message.id === `message:restart-continuation:${source}` &&
+    message.notification?.source.kind === "system"
+  );
+}
+
+// Only passing checks and merges are completed. Updates can carry external comments.
+function isPullRequestCompletion(message: OrchestrationV2ConversationMessage): boolean {
+  return (
+    isServerNote(message) &&
+    message.id.startsWith("message:pr-watch:") &&
+    message.notification?.source.kind === "monitor" &&
+    message.notification.source.pullRequest !== undefined &&
+    message.notification.outcome === "completed"
   );
 }
 
@@ -147,6 +164,12 @@ const actingInbox = Effect.fn("InboxAgent.actingInbox")(function* (
     }
     for (const message of messages) {
       if (message === note || isUserTypedMessage(message)) continue;
+      if (
+        isPullRequestCompletion(message) &&
+        threadId !== inboxThreadId &&
+        !isKnownInboxThread(threadId)
+      )
+        continue;
       if (!isInternalAgentMessage(message, threadId)) return null;
       const { senderThreadId: sender, senderRunId } = message;
       const previous = pending.get(senderRunId);
