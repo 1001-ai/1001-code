@@ -22,7 +22,6 @@ import { INBOX_FORWARD_NOT_TEAMMATE } from "../inboxAgent/inboxAgentForward.ts";
 import {
   INBOX_LAUNCH_NEEDS_WORKTREE,
   INBOX_LAUNCH_NOT_ALLOWED,
-  INBOX_SEND_LOOP,
   INBOX_SEND_NOT_ALLOWED,
   INBOX_SEND_OTHER_PROJECT,
 } from "../inboxAgent/inboxAgentSend.ts";
@@ -349,10 +348,10 @@ it.effect(
         expect(yield* inbox.ran("t3_thread_send", send)).toBe(true);
         expect(yield* inbox.ran("t3_thread_send", relay)).toBe(true);
         expect(
-          yield* inbox.refusal("t3_thread_send", { threadId: ELSEWHERE, message: "Direct." }),
-        ).toBe(INBOX_SEND_OTHER_PROJECT);
+          yield* inbox.ran("t3_thread_send", { threadId: ELSEWHERE, message: "Direct." }),
+        ).toBe(true);
         trigger = { ...trigger, senderThreadId: OTHER_INBOX };
-        expect(yield* inbox.refusal("t3_thread_send", relay)).toBe(INBOX_SEND_LOOP);
+        expect(yield* inbox.ran("t3_thread_send", relay)).toBe(true);
         for (const source of [
           { createdBy: INBOX_WAKE_CREATED_BY, creationSource: INBOX_WAKE_CREATION_SOURCE },
           {

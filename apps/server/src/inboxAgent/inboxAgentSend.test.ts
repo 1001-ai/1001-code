@@ -16,18 +16,15 @@ import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import {
   INBOX_LAUNCH_DELEGATED,
-  INBOX_LAUNCH_LOOP,
   INBOX_LAUNCH_NEEDS_WORKTREE,
   INBOX_LAUNCH_NOT_ALLOWED,
   INBOX_LAUNCH_OTHER_PROJECT,
   INBOX_LAUNCH_UNREADABLE,
-  INBOX_SEND_LOOP,
   INBOX_SEND_NEEDS_QUEUE,
   INBOX_SEND_NOT_ALLOWED,
   INBOX_SEND_OTHER_PROJECT,
   INBOX_SEND_SELF,
   INBOX_SEND_UNREADABLE,
-  MAX_INBOX_CHAIN_HOPS,
   inboxLaunchRefusal,
   inboxSendRefusal,
 } from "./inboxAgentSend.ts";
@@ -84,6 +81,12 @@ interface ThreadSetup {
   readonly message?: Partial<OrchestrationV2ConversationMessage>;
   readonly activeRunId?: RunId | null;
   readonly unreadable?: boolean;
+  readonly earlierRun?: RunId;
+  readonly recovery?: {
+    readonly source: RunId;
+    readonly steer?: Partial<OrchestrationV2ConversationMessage>;
+    readonly noteId?: MessageId;
+  };
   readonly steers?: ReadonlyArray<Partial<OrchestrationV2ConversationMessage>>;
   readonly extraThreads?: ReadonlyMap<
     ThreadId,
@@ -131,9 +134,33 @@ const threadsWith = (options: ThreadSetup) => {
       expect(filter.messageRoles).toEqual(["user"]);
       expect(filter.messageRunIds).toEqual(filter.runIds);
       const extra = options.extraThreads?.get(threadId);
+      if (threadId === INBOX && options.earlierRun && filter.runIds[0] === options.earlierRun) {
+        return Effect.succeed({
+          runs: [{ id: options.earlierRun, userMessageId: USER_MESSAGE }],
+          messages: [typedByUser],
+        });
+      }
+      if (threadId === INBOX && options.recovery && filter.runIds[0] === RUN) {
+        const { source, steer } = options.recovery;
+        const id =
+          options.recovery.noteId ?? MessageId.make(`message:restart-continuation:${source}`);
+        return Effect.succeed({
+          runs: [{ id: RUN, userMessageId: id, restartContinuationOfRunId: source }],
+          messages: [
+            {
+              id,
+              role: "user",
+              createdBy: "agent",
+              creationSource: "server",
+              notification: { source: { kind: "system" } },
+            },
+            ...(steer ? [{ ...typedByUser, ...steer }] : []),
+          ],
+        });
+      }
       const runId =
         threadId === INBOX
-          ? RUN
+          ? (options.recovery?.source ?? RUN)
           : (extra?.finishedRun ?? extra?.shell.activeRunId ?? RunId.make(`run-${threadId}`));
       if (filter.runIds.length !== 1 || filter.runIds[0] !== runId)
         return Effect.succeed({ runs: [], messages: [] });
@@ -194,10 +221,10 @@ const CASES: ReadonlyArray<{
     refused: null,
   },
   {
-    name: "refuses sending back to the same-project agent that started this turn",
+    name: "allows sending back to the same-project agent that started this turn",
     setup: sentBy(SAME_PROJECT),
     args: { threadId: SAME_PROJECT },
-    refused: INBOX_SEND_LOOP,
+    refused: null,
   },
   {
     name: "allows sending to an own-project thread in a run started by a Scratch thread",
@@ -358,10 +385,10 @@ const CASES: ReadonlyArray<{
     refused: null,
   },
   {
-    name: "refuses sending back to the sending Inbox in a run it started",
+    name: "allows sending back to the sending Inbox in a run it started",
     setup: sentBy(OTHER_INBOX),
     args: { threadId: OTHER_INBOX, mode: "queue" },
-    refused: INBOX_SEND_LOOP,
+    refused: null,
   },
   {
     name: "allows a third project's Inbox (queued) in a run another Inbox started",
@@ -576,14 +603,14 @@ it.effect(
       expect(
         yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE }),
       ).toBeNull();
-      // Sending back to the immediate sender Inbox is still refused as a loop.
+      expect(yield* refusal(threads, "t3_thread_send", { threadId: SCRATCH_THREAD })).toBeNull();
       expect(
         yield* refusal(threads, "t3_thread_send", { threadId: OTHER_INBOX, mode: "queue" }),
-      ).toBe(INBOX_SEND_LOOP);
+      ).toBeNull();
     }),
 );
 
-it.effect("refuses a multi-hop cycle back to an earlier Inbox in the active chain", () =>
+it.effect("allows a reply to an earlier Inbox across several relays", () =>
   Effect.gen(function* () {
     const threads = threadsWith({
       ...sentBy(OTHER_INBOX),
@@ -606,12 +633,12 @@ it.effect("refuses a multi-hop cycle back to an earlier Inbox in the active chai
     });
     expect(
       yield* refusal(threads, "t3_thread_send", { threadId: THIRD_INBOX, mode: "queue" }),
-    ).toBe(INBOX_SEND_LOOP);
+    ).toBeNull();
     expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
   }),
 );
 
-it.effect("refuses sends and launches when the active sender chain already contains a cycle", () =>
+it.effect("checks each run once when steers link two active runs in both directions", () =>
   Effect.gen(function* () {
     const threads = threadsWith({
       ...sentBy(SAME_PROJECT),
@@ -620,58 +647,98 @@ it.effect("refuses sends and launches when the active sender chain already conta
           SAME_PROJECT,
           {
             shell: shell(SAME_PROJECT, "project-acme", RunId.make(`run-${SAME_PROJECT}`)),
-            ...sentBy(INBOX),
+            ...sentBy(INBOX, RUN),
           },
         ],
       ]),
     });
-    expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER })).toBe(
-      INBOX_SEND_LOOP,
-    );
-    expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
-      INBOX_LAUNCH_LOOP,
-    );
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER })).toBeNull();
+    expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBeNull();
   }),
 );
 
-it.effect("counts the outgoing send or launch toward the hop limit", () =>
+it.effect("resumes the same requester and checks steers on both sides of a restart", () =>
   Effect.gen(function* () {
-    const buildChain = (hops: number) => {
-      const chainIds = Array.from({ length: hops }, (_, i) => ThreadId.make(`thread-hop-${i + 1}`));
-      const extraThreads = new Map<
-        ThreadId,
-        {
-          readonly shell: OrchestrationV2ThreadShell;
-          readonly finishedRun?: RunId;
-          readonly missingMessage?: boolean;
-          readonly message: Partial<OrchestrationV2ConversationMessage>;
-        }
-      >();
-      for (let i = 0; i < chainIds.length; i += 1) {
-        const id = chainIds[i]!;
-        const upstream = chainIds[i + 1];
-        extraThreads.set(id, {
-          shell: shell(id, "project-chain", RunId.make(`run-${id}`)),
-          message: upstream === undefined ? typedByUser : sentBy(upstream).message,
-        });
-      }
-      return threadsWith({
-        ...sentBy(chainIds[0]!),
-        extraThreads,
+    const source = RunId.make("original");
+    const request = sentBy(OTHER_PROJECT);
+    const threads = threadsWith({
+      ...request,
+      recovery: { source, steer: sentBy(SCRATCH_THREAD).message },
+    });
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
+    expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBeNull();
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: OTHER_PROJECT })).toBeNull();
+    expect(yield* refusal(threads, "t3_thread_send", { threadId: SCRATCH_THREAD })).toBeNull();
+    const external = { linkedSender: LINEAR_LINKED_SENDER };
+    for (const setup of [
+      { ...request, recovery: { source }, steers: [external] },
+      { ...request, recovery: { source, steer: external } },
+      { ...request, recovery: { source: RUN } },
+      { ...request, recovery: { source, noteId: MessageId.make("unrelated-wake") } },
+      { message: { ...request.message, creationSource: "server" as const }, recovery: { source } },
+    ]) {
+      const denied = threadsWith(setup);
+      expect(yield* refusal(denied, "t3_thread_send", { threadId: SAME_PROJECT })).toBe(
+        INBOX_SEND_NOT_ALLOWED,
+      );
+      expect(yield* refusal(denied, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
+        INBOX_LAUNCH_NOT_ALLOWED,
+      );
+    }
+  }),
+);
+
+it.effect(
+  "allows a fresh launch when the requesting thread came from an earlier run of this Inbox",
+  () =>
+    Effect.gen(function* () {
+      const prior = RunId.make("earlier");
+      const threads = threadsWith({
+        ...sentBy(SAME_PROJECT),
+        earlierRun: prior,
+        extraThreads: new Map([
+          [SAME_PROJECT, { shell: shell(SAME_PROJECT, "project-acme"), ...sentBy(INBOX, prior) }],
+        ]),
       });
-    };
+      expect(
+        yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE }),
+      ).toBeNull();
+      expect(
+        yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT_OTHER }),
+      ).toBeNull();
+    }),
+);
 
-    const atLimit = buildChain(MAX_INBOX_CHAIN_HOPS - 1);
-    expect(yield* refusal(atLimit, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
-    expect(yield* refusal(atLimit, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBeNull();
-
-    const overLimit = buildChain(MAX_INBOX_CHAIN_HOPS);
-    expect(yield* refusal(overLimit, "t3_thread_send", { threadId: SAME_PROJECT })).toBe(
-      INBOX_SEND_LOOP,
-    );
-    expect(yield* refusal(overLimit, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
-      INBOX_LAUNCH_LOOP,
-    );
+it.effect("allows sends and launches after a long relay and still checks its origin", () =>
+  Effect.gen(function* () {
+    const chain = Array.from({ length: 70 }, (_, i) => ThreadId.make(`thread-hop-${i}`));
+    for (const trusted of [true, false]) {
+      const threads = threadsWith({
+        ...sentBy(chain[0]!),
+        extraThreads: new Map(
+          chain.map((id, index) => {
+            const upstream = chain[index + 1];
+            return [
+              id,
+              {
+                shell: shell(id, "project-chain"),
+                message: upstream
+                  ? sentBy(upstream).message
+                  : trusted
+                    ? typedByUser
+                    : { linkedSender: LINEAR_LINKED_SENDER },
+              },
+            ];
+          }),
+        ),
+      });
+      expect(yield* refusal(threads, "t3_thread_send", { threadId: chain.at(-1) })).toBe(
+        trusted ? null : INBOX_SEND_NOT_ALLOWED,
+      );
+      expect(yield* refusal(threads, "t3_thread_launch", { workspaceStrategy: WORKTREE })).toBe(
+        trusted ? null : INBOX_LAUNCH_NOT_ALLOWED,
+      );
+    }
   }),
 );
 
@@ -692,14 +759,14 @@ it.effect(
                 shell: inboxShell(OTHER_INBOX, "project-other", active),
                 finishedRun: RunId.make("old-sender"),
                 restarted: true,
-                ...sentBy(THIRD_INBOX),
+                ...sentBy(SCRATCH_THREAD),
               },
             ],
           ]),
         });
         expect(
-          yield* refusal(threads, "t3_thread_send", { threadId: THIRD_INBOX, mode: "queue" }),
-        ).toBe(INBOX_SEND_LOOP);
+          yield* refusal(threads, "t3_thread_send", { threadId: SCRATCH_THREAD, mode: "queue" }),
+        ).toBeNull();
         expect(yield* refusal(threads, "t3_thread_send", { threadId: SAME_PROJECT })).toBeNull();
       }
     }),
@@ -710,11 +777,9 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const steered = threadsWith({
-        steers: Array.from({ length: 70 }, () => sentBy(SAME_PROJECT).message),
+        steers: Array.from({ length: 70 }, () => sentBy(SCRATCH_THREAD).message),
       });
-      expect(yield* refusal(steered, "t3_thread_send", { threadId: SAME_PROJECT })).toBe(
-        INBOX_SEND_LOOP,
-      );
+      expect(yield* refusal(steered, "t3_thread_send", { threadId: SCRATCH_THREAD })).toBeNull();
       expect(
         yield* refusal(steered, "t3_thread_send", { threadId: SAME_PROJECT_OTHER }),
       ).toBeNull();
