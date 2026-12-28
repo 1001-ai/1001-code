@@ -148,7 +148,6 @@ import {
   INBOX_CODEX_TURN_PERMISSIONS,
 } from "../../lockedAgents/lockedAgentCodexLock.ts";
 import { codexMemoryContext } from "../../memory/memoryProviders.ts";
-import { codexSkillContext } from "../../mcp/juiceSkillTurnInput.ts";
 import {
   describeMcpElicitation,
   toMcpElicitationResponse,
@@ -1045,7 +1044,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
     readonly configuredReasoningSummary?: CodexSchema.V2TurnStartParams__ReasoningSummary;
     readonly memory?: string | undefined;
-    readonly skillInstructions?: string | undefined;
   }) {
     const { approvalPolicy, approvalsReviewer, sandboxPolicy } = yield* codexTurnPermissions(
       input.runtimePolicy,
@@ -1100,16 +1098,15 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const teamContext = codexMemoryContext(input.memory);
-    const skillContext = codexSkillContext(input.skillInstructions);
     const additionalContext = input.inbox
       ? input.memory === undefined
         ? undefined
         : teamContext
       : t3Context === undefined &&
           workspaceContext === undefined &&
-          Object.keys({ ...appContext, ...teamContext, ...skillContext }).length === 0
+          Object.keys({ ...appContext, ...teamContext }).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...teamContext, ...skillContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...teamContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -8785,7 +8782,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
               memory: turnInput.memory,
-              skillInstructions: turnInput.skillInstructions,
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0, startSent: false };
             yield* Ref.update(pendingRootTurns, (current) => {

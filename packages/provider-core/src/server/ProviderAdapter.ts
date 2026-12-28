@@ -619,8 +619,6 @@ export interface ProviderAdapterV2TurnInput {
   }) => Effect.Effect<number>;
   /** Fork: the `<memory>` block, sent where each adapter sends T3's own instructions. */
   readonly memory?: string;
-  /** Fork: bundled skill instructions active for this thread (e.g. Juice when enabled). */
-  readonly skillInstructions?: string;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<

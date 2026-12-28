@@ -144,7 +144,7 @@ it("strips --settings paths, tool search, hooks, and disabledSkills from options
       alwaysThinkingEnabled: true,
       showThinkingSummaries: true,
       autoCompactWindow: 150000,
-      disabledSkills: ["juice"],
+      disabledSkills: ["example"],
       permissions: { allow: ["Bash(*)"] },
       hooks: { PreToolUse: [] },
       env: {

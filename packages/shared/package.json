@@ -756,10 +756,6 @@
       "types": "./src/hostRequest.ts",
       "import": "./src/hostRequest.ts"
     },
-    "./juiceConnector": {
-      "types": "./src/juiceConnector.ts",
-      "import": "./src/juiceConnector.ts"
-    },
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
