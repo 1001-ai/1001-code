@@ -246,7 +246,6 @@ import {
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 import { claudeMemoryQueryKey } from "../../memory/memoryProviders.ts";
-import { combineClaudeContextBlocks } from "../../mcp/juiceSkillTurnInput.ts";
 import { lockClaudeQueryForLockedAgent } from "../../lockedAgents/lockedAgentClaudeLock.ts";
 import {
   mcpToolPresentation,
@@ -2823,7 +2822,6 @@ export function makeClaudeQueryOptions(input: {
   readonly allowDangerouslySkipPermissions?: boolean;
   readonly appendSystemPromptFileText?: string;
   readonly memory?: string | undefined;
-  readonly skillInstructions?: string | undefined;
   // Flag settings, because a user's settings.json env beats the process env in Claude Code.
   readonly toolSearchOverride?: "true";
 }): ClaudeAgentSdkQueryOptions {
@@ -2989,7 +2987,6 @@ export function makeClaudeQueryOptions(input: {
                 : "")),
         ...launchAppendSystemPrompt,
         ...(input.memory === undefined ? [] : [input.memory]),
-        ...(input.skillInstructions === undefined ? [] : [input.skillInstructions]),
       ].join("\n\n"),
     },
     ...(deviceInstructions || browserInstructions || input.onStop !== undefined
@@ -15064,7 +15061,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               mcpOverrides,
               turnInput.runtimePolicy.workspace,
             ),
-            combineClaudeContextBlocks(turnInput.memory, turnInput.skillInstructions),
+            turnInput.memory,
             null,
             liveProcessRunsBackgroundWork,
           );
@@ -15343,7 +15340,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
             memory: turnInput.memory,
-            skillInstructions: turnInput.skillInstructions,
           });
           // Fork: a locked agent thread gets only its own tools; see fork/README.md.
           const queryOptions = lockClaudeQueryForLockedAgent(

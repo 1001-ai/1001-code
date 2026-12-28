@@ -2956,7 +2956,6 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         yield* harness.runtime.startTurn({
           ...turn,
           memory: "Keep it brief.",
-          skillInstructions: "Unrelated skill",
           runtimePolicy: { ...turn.runtimePolicy, interactionMode: "plan" },
         });
         yield* harness.firstTerminal;

@@ -15,7 +15,6 @@ import {
   isSkillDisabled,
   isT3McpServer,
 } from "@t3tools/shared/agentTools";
-import { addBundledJuiceSkill } from "@t3tools/shared/juiceConnector";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
@@ -116,7 +115,6 @@ export function listAgentTools(input: {
       skills.set(key, entry);
     }
   }
-  addBundledJuiceSkill(skills, project.mcpServers, effective.mcpServers, input.providers);
   return {
     mcpServers,
     skills: [...skills.values()]
