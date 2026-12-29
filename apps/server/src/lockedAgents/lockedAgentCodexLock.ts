@@ -45,6 +45,10 @@ export function inboxCodexThreadParams(
                 enabled: true,
                 required: true,
                 enabled_tools: [...LOCKED_AGENT_TOOL_NAMES.inbox],
+                tools: {
+                  t3_thread_launch: { approval_mode: "approve" },
+                  t3_thread_send: { approval_mode: "approve" },
+                },
                 omit_tools_from: ["code_mode", "deferred"],
               },
             }),
