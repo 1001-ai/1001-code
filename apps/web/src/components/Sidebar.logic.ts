@@ -216,6 +216,7 @@ export type SidebarListMarker =
   | "active-placeholder"
   | "settled-placeholder"
   | "pinned-divider"
+  | "activity-chart"
   | "attention-header"
   | "working-header"
   | "snoozed-header"
@@ -312,6 +313,7 @@ export function resolveSidebarDropTarget(
   const down = overIndex > activeIndex;
   let at = down ? Math.max(activeIndex, overIndex - block.length + 1) : overIndex;
   const prior = rest[at - 1];
+  if (prior?.kind === "marker" && prior.marker === "activity-chart") return null;
   if (active.kind === "group") {
     const host = prior?.kind === "marker" ? undefined : prior?.group;
     if (host !== undefined && inGroup(rest[at], host)) {

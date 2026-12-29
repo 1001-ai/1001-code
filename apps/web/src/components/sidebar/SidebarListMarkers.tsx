@@ -10,7 +10,7 @@ import {
 } from "../Sidebar.logic";
 import { SIDEBAR_SORTABLE_DRAG_DISABLED } from "./SidebarThreadRow";
 
-function SortableSidebarMarker(props: {
+export function SortableSidebarMarker(props: {
   marker: SidebarListMarker;
   className?: string;
   children?: ReactNode;
@@ -118,7 +118,6 @@ export function SidebarSectionHeader(props: {
     | "snoozed-header"
     | "settled-header";
   label: string;
-  chart?: ReactNode;
   showActiveColor?: boolean;
   count: number;
   className?: string;
@@ -131,9 +130,8 @@ export function SidebarSectionHeader(props: {
     <SortableSidebarMarker
       marker={props.marker}
       data-testid={`sidebar-${props.marker}`}
-      className={cn("relative mx-0.5", props.chart ? "h-17" : "h-8", props.className)}
+      className={cn("relative mx-0.5 h-8", props.className)}
     >
-      {props.chart ? <div className="px-1">{props.chart}</div> : null}
       <CollapsibleSectionHeader
         data-sidebar-row={`shelf:${shelf}`}
         onClick={props.toggle.onToggle}
@@ -146,7 +144,7 @@ export function SidebarSectionHeader(props: {
               "font-normal tabular-nums",
               props.marker === "attention-header" && "text-sidebar-attention",
               props.showActiveColor && "text-success-foreground",
-              props.chart && "text-info-foreground",
+              props.marker === "working-header" && "text-info-foreground",
             )}
           >
             {props.count}

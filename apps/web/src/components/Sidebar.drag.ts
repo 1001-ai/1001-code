@@ -30,6 +30,7 @@ const isBottomShelf = (item: SidebarListItem | undefined) =>
 const endsSection = (item: SidebarListItem) =>
   item.kind === "marker" &&
   (item.marker === "pinned-divider" ||
+    item.marker === "activity-chart" ||
     item.marker === "attention-header" ||
     item.marker === "working-header" ||
     isBottomShelf(item));
@@ -296,6 +297,7 @@ export function createSidebarSortingStrategy(input: {
     };
     marker("pinned-header");
     projected.push(...groups.pinned);
+    if (indices.has(sidebarMarkerId("activity-chart"))) marker("activity-chart");
     for (const shelf of ["attention", "working"] as const) {
       if (items.some((item) => item.kind === "marker" && item.marker === `${shelf}-header`)) {
         marker(`${shelf}-header`);

@@ -1241,6 +1241,10 @@ describe("sidebar thread card layout", () => {
     );
 
     const attention = screen.getByRole("button", { name: /^Needs you\s*1$/ });
+    const chart = screen.getByTestId("sidebar-activity-chart").element();
+    expect(
+      chart.compareDocumentPosition(attention.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     const expanded = attention.element().getAttribute("aria-expanded") === "true";
     if (!expanded) await userEvent.click(attention);
     await expect
@@ -1349,7 +1353,7 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(active);
     await expect.element(screen.getByRole("button", { name: /^Working\s*0$/ })).toBeVisible();
     expect(
-      screen.container.querySelectorAll('[data-testid="sidebar-working-header"] svg g'),
+      screen.container.querySelectorAll('[data-testid="sidebar-activity-chart"] svg g'),
     ).toHaveLength(2);
     await expect.element(screen.getByText("active-1", { exact: true })).not.toBeInTheDocument();
     await expect.element(screen.getByText("active-2", { exact: true })).toBeVisible();

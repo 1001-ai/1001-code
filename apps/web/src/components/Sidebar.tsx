@@ -313,6 +313,7 @@ import {
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
+  SortableSidebarMarker,
 } from "./sidebar/SidebarListMarkers";
 
 declare module "@tanstack/react-router" {
@@ -698,7 +699,8 @@ function useSidebarThreads(input: {
     toggleAttentionShelf: () => setAttentionShelfExpanded((value) => !value),
     visibleAttentionThreads,
     showWorkingShelf:
-      workingShelfEnabled && (workingThreads.length > 0 || activeThreads.length > 0),
+      workingShelfEnabled &&
+      (attentionThreads.length > 0 || workingThreads.length > 0 || activeThreads.length > 0),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
     activeShelfExpanded,
@@ -2354,6 +2356,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const items: SidebarListItem[] = [{ kind: "marker", marker: "pinned-header" }];
     const pinnedRows = rowsOf(pinnedThreads, "pinned");
     items.push(...pinnedRows);
+    if (showWorkingShelf) items.push({ kind: "marker", marker: "activity-chart" });
     if (attentionThreads.length > 0) {
       items.push({ kind: "marker", marker: "attention-header" });
       items.push(...rowsOf(visibleAttentionThreads, "attention"));
@@ -4188,6 +4191,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           break;
+                        case "activity-chart":
+                          items.push(
+                            <SortableSidebarMarker
+                              key="activity-chart"
+                              marker="activity-chart"
+                              data-testid="sidebar-activity-chart"
+                              className="mx-0.5 px-1"
+                            >
+                              <SidebarActivityChart
+                                key={projectScopeKey}
+                                working={workingThreads.length}
+                                active={activeThreads.length}
+                              />
+                            </SortableSidebarMarker>,
+                          );
+                          break;
                         case "attention-header":
                           items.push(
                             <SidebarSectionHeader
@@ -4209,13 +4228,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               marker="working-header"
                               label={gt({ context: "sidebar section" })`Working`}
                               count={workingThreads.length}
-                              chart={
-                                <SidebarActivityChart
-                                  key={projectScopeKey}
-                                  working={workingThreads.length}
-                                  active={activeThreads.length}
-                                />
-                              }
                               toggle={{
                                 expanded: workingShelfExpanded,
                                 onToggle: toggleWorkingShelf,

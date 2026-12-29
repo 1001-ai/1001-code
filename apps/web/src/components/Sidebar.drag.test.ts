@@ -315,6 +315,9 @@ describe("sidebar drag projection", () => {
       const items = [
         pinnedHeader,
         thread("p", "pinned"),
+        marker("activity-chart"),
+        marker("attention-header"),
+        marker("working-header"),
         divider,
         thread("a1", "active"),
         thread("a2", "active"),
@@ -323,6 +326,7 @@ describe("sidebar drag projection", () => {
       ];
       const result = preview({ items, settledOrder: [], settledExpanded: true }, "p", over);
       expect(result.get(sidebarMarkerId("pinned-header"))).toEqual(stationary);
+      expect(result.get(sidebarMarkerId("activity-chart"))?.y).toBe(-83);
       expect(result.get(sidebarMarkerId("pinned-divider"))?.y).toBe(-83);
       expect(result.get("a1")?.y).toBe(a1Offset);
       expect(result.get("a2")?.y).toBe(a2Offset);
