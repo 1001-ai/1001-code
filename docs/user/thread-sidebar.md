@@ -45,7 +45,7 @@ Enabled by default (**Settings → General → Working section**, per device). U
 
 On web and desktop, **Needs you** appears above **Working** when a thread has an unanswered question, a pending approval or guest request, a plan ready for review, an unseen failure, or a usage limit. The orange count includes requests from subagents. Opening a failed thread clears the failure from this section. A usage limit stays until resolved. A question stays until you answer, skip or dismiss it, or the agent withdraws it. You can collapse **Needs you** independently. The thread you have open stays visible.
 
-On web and desktop, a chart above **Working** tracks both counts while either section has threads. Blue shows **Working** and green shows **Active**. Both sections remember whether you left them open. When you collapse **Active**, the open thread and threads that need your input stay visible.
+On web and desktop, the activity chart sits above **Needs you** and **Working**. Blue tracks **Working** and green tracks **Active**. The chart stays visible when the last running thread moves to **Needs you** or **Active**. Both sections remember whether you left them open. When you collapse **Active**, the open thread and threads that need your input stay visible.
 
 On mobile, a running thread with new questions shows **Input** until you open it or reply, then returns to **Working** if work is still running.
 

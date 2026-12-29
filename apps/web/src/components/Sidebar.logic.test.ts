@@ -615,6 +615,7 @@ describe("Working shelf (beta)", () => {
     const items: readonly SidebarListItem[] = [
       marker("pinned-header"),
       row("p1", "pinned"),
+      marker("activity-chart"),
       marker("attention-header"),
       row("q1", "attention"),
       marker("working-header"),
@@ -627,6 +628,7 @@ describe("Working shelf (beta)", () => {
     ];
 
     it("keeps Needs you and Working out of drop targets and inbox order", () => {
+      expect(resolveSidebarDropTarget(items, "p1", sidebarMarkerId("activity-chart"))).toBeNull();
       expect(resolveSidebarDropTarget(items, "a1", "q1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "a1", "w1")).toBeNull();
       expect(resolveSidebarDropTarget(items, "a2", "p1")).toMatchObject({
