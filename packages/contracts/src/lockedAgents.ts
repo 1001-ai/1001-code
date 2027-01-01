@@ -62,6 +62,7 @@ export const LOCKED_AGENT_TOOL_NAMES: Readonly<Record<LockedAgentKind, ReadonlyA
     MEMORY_PROPOSE_TOOL_NAME,
     MEMORY_WITHDRAW_TOOL_NAME,
     INBOX_FORWARD_TOOL_NAME,
+    "send_to_user",
   ],
 };
 

@@ -86,6 +86,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { mFallback, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { runStopReasonLabel } from "../contractLabels.ts";
+import type { InboxAgentExchangeSummary } from "../inboxAgentTurns.ts";
 import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
 
 export type PendingApproval = ThreadPendingApproval;
@@ -279,6 +280,14 @@ type ThreadFeedEntryContent =
       readonly providerStartingLabel?: string;
       /** The starting provider's driver, whose logo replaces the thinking icon. */
       readonly providerStartingDriver?: string;
+    }
+  | {
+      readonly type: "inbox-agent-exchange";
+      readonly id: string;
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly summary: InboxAgentExchangeSummary;
+      readonly expanded: boolean;
     };
 
 export interface ThreadFeedLatestRun {

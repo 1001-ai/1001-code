@@ -185,6 +185,9 @@ import {
   worktreeSetupHandedOff,
 } from "./WorktreeSetupCard.tsx";
 import { resolveWorktreeSetupAnchorIndex } from "./worktreeSetupState.ts";
+import { collapseInboxAgentThreadFeed } from "@t3tools/client-runtime/inbox-agent-turns";
+import { isInboxThreadShell } from "@t3tools/contracts";
+import { useNitroInboxAgentExpandedIds } from "./InboxAgentExchangeRow.tsx";
 
 // UIKit reuses a cell only for items of its type. One type per entry kind hands a scrolled-in
 // message a cell that already holds a message tree, so React updates it instead of rebuilding
@@ -1197,6 +1200,8 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     syncWorktreeSetupDetails(worktreeSetupProps);
   }, [worktreeSetupProps]);
 
+  const expandedInboxExchanges = useNitroInboxAgentExpandedIds(scopedThreadKey(threadRef));
+
   // The native List owns its rows outside React; the feed builder reuses its unchanged prefix.
   useEffect(() => {
     const feed = buildThreadFeed(items, {
@@ -1205,17 +1210,26 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
       resolve: m,
       locale,
     });
-    const presented = deriveThreadFeedPresentation(
+    const presented = collapseInboxAgentThreadFeed(
+      deriveThreadFeedPresentation(
+        feed,
+        latestRun,
+        expandedRuns,
+        expandedGroups,
+        worktreeSetupProps !== null && !setupTurnStarted ? null : activeWorkStartedAt,
+        runlessWorkStartedAt !== null,
+        feedCache,
+        { toolCallVisibility, revealedMessageId: null, windowsHost },
+        m,
+        locale,
+      ),
       feed,
-      latestRun,
-      expandedRuns,
-      expandedGroups,
-      worktreeSetupProps !== null && !setupTurnStarted ? null : activeWorkStartedAt,
-      runlessWorkStartedAt !== null,
-      feedCache,
-      { toolCallVisibility, revealedMessageId: null, windowsHost },
-      m,
-      locale,
+      {
+        isInboxThread: isInboxThreadShell(shell?.source),
+        latestRun,
+        expandedIds: expandedInboxExchanges,
+        isWorking: activeWorkStartedAt !== null || runlessWorkStartedAt !== null,
+      },
     );
     foldExpansion.syncPresentedFolds(presented);
     const unsettledRunId = threadFeedRunIsUnsettled(latestRun) ? latestRun.runId : null;
@@ -1386,6 +1400,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     activeWorkStartedAt,
     embedWidth,
     expandedGroups,
+    expandedInboxExchanges,
     expandedRows,
     expandedRuns,
     failedAnchorsByRun,
@@ -1406,6 +1421,7 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
     rows,
     runlessWorkStartedAt,
     setupTurnStarted,
+    shell,
     syncingMessages,
     theme,
     threadId,

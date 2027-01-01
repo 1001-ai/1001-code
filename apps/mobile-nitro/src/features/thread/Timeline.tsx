@@ -116,6 +116,7 @@ import {
 } from "./MessageAttachments.tsx";
 import { useTimelineEmbedWidth } from "./embedWidth.ts";
 import { type WorktreeSetupCardProps, WorktreeSetupFoldChip } from "./WorktreeSetupCard.tsx";
+import { InboxAgentExchangeRow } from "./InboxAgentExchangeRow.tsx";
 
 /** What a row needs from the screen besides its own entry: toggles, copy and history. */
 export interface TimelineActions {
@@ -1624,6 +1625,8 @@ function TimelineEntryContent(props: { readonly row: TimelineRow }) {
       return <HtmlRenderEntry entry={entry} />;
     case "mcp-app":
       return <McpAppEntry entry={entry} />;
+    case "inbox-agent-exchange":
+      return <InboxAgentExchangeEntry entry={entry} />;
   }
 }
 
@@ -1634,6 +1637,13 @@ function SentMessageEntry(props: { readonly text: string }) {
       <MessageMarkdown threadRef={threadRef} text={props.text} />
     </View>
   );
+}
+
+function InboxAgentExchangeEntry(props: {
+  readonly entry: Extract<ThreadFeedEntry, { readonly type: "inbox-agent-exchange" }>;
+}) {
+  const { threadRef } = useActions();
+  return <InboxAgentExchangeRow entry={props.entry} threadRef={threadRef} />;
 }
 
 function ViewedImagesEntry(props: {

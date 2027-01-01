@@ -74,6 +74,7 @@ const NAMED_TOOLS = [
   "orchestrator_capabilities",
   "t3_thread_interrupt",
   "inbox_forward",
+  "send_to_user",
 ] as const;
 const probe = (name: string) =>
   Tool.make(name, {
@@ -304,6 +305,7 @@ it.effect(
           "memory_propose",
           "memory_withdraw",
           "orchestrator_capabilities",
+          "send_to_user",
           "t3_project_list",
           "t3_thread_launch",
           "t3_thread_list",
@@ -330,6 +332,7 @@ it.effect(
           INBOX_LAUNCH_NEEDS_WORKTREE,
         );
         expect(yield* inbox.ran("orchestrator_capabilities")).toBe(true);
+        expect(yield* inbox.ran("send_to_user", { message: "Needs your review." })).toBe(true);
         expect(yield* inbox.ran("t3_thread_interrupt", { threadId: CHAT })).toBe(false);
         expect(yield* inbox.ran("link_pull_request")).toBe(false);
         expect(yield* inbox.ran("voice_board")).toBe(false);
@@ -396,6 +399,7 @@ it.effect(
             "memory_propose",
             "memory_withdraw",
             "orchestrator_capabilities",
+            "send_to_user",
             "t3_project_list",
             "t3_thread_launch",
             "t3_thread_list",

@@ -1,4 +1,5 @@
 import { CollapsibleUserMessageBody } from "./CollapsibleUserMessageBody";
+import { InboxAgentExchangeRow, useInboxAgentExchangeFeed } from "./InboxAgentExchangeRow";
 import { msg, T, useGT, useLocale, useMessages } from "gt-react-native";
 import { m } from "../../i18n/messages";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -2197,6 +2198,17 @@ function renderFeedEntry(
     );
   }
 
+  if (entry.type === "inbox-agent-exchange") {
+    return (
+      <InboxAgentExchangeRow
+        entry={entry}
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        iconColor={iconSubtleColor}
+      />
+    );
+  }
+
   if (entry.type === "run-fold") {
     return (
       <View className="mb-1 flex-row items-center border-b border-border-subtle px-2">
@@ -3178,7 +3190,7 @@ function useThreadFeedPresentation(
   const [feedCache] = useState(createThreadFeedCache);
   const messages = useMessages();
   const locale = useLocale();
-  return appendPendingThreadMessages(
+  const presented = useInboxAgentExchangeFeed(
     deriveThreadFeedPresentation(
       props.feed,
       props.latestRun,
@@ -3200,8 +3212,14 @@ function useThreadFeedPresentation(
       locale,
     ),
     props.feed,
-    props.queuedMessages,
+    {
+      environmentId: props.environmentId,
+      threadId: props.threadId,
+      latestRun: props.latestRun,
+      isWorking: props.activeWorkStartedAt !== null || props.runlessWorkActive === true,
+    },
   );
+  return appendPendingThreadMessages(presented, props.feed, props.queuedMessages);
 }
 
 type DisclosureLayout = {

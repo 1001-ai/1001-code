@@ -521,6 +521,11 @@ it.effect(
           expect((yield* inboxSession.call("orchestrator_capabilities")).result?.isError).not.toBe(
             true,
           );
+          expect(
+            (yield* inboxSession.call("send_to_user", {
+              message: "Blocked on deployment approval.",
+            })).result?.structuredContent,
+          ).toMatchObject({ sentMessage: "Blocked on deployment approval." });
           // Disallowed tools (including tool_search/tool_call and voice/write-board tools) stay blocked.
           for (const forbidden of [
             "tool_search",

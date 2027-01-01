@@ -169,6 +169,10 @@ import { ExchangeThreadView, useExchangeThread } from "./ExchangeThread";
 import { TeammateThreadPeek } from "../teammateMessages/TeammateThreadPeek";
 import { useLampLayer } from "../lamp/LampLayer";
 import { LampTranscriptTimelineRow, useLampTranscriptRows } from "../lamp/LampTranscript";
+import {
+  InboxAgentExchangeTimelineRow,
+  useInboxAgentExchangeRows,
+} from "../inboxAgent/InboxAgentExchangeRow";
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -757,7 +761,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
     toolCallVisibility,
     revealedMessageId,
   });
-  const rows = useLampTranscriptRows(useStableRows(rawRows, listIdentityKey), listIdentityKey);
+  const rows = useInboxAgentExchangeRows(
+    useLampTranscriptRows(useStableRows(rawRows, listIdentityKey), listIdentityKey),
+    {
+      threadKey: listIdentityKey,
+      timelineEntries,
+      latestRun,
+      runningRunId,
+      isWorking,
+      activeFindEntryId: activeFindMatch?.entryId ?? null,
+      revealedMessageId,
+    },
+  );
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -2084,6 +2099,7 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
       {row.kind === "worktree-setup" ? <WorktreeSetupTimelineRow row={row} /> : null}
       {row.kind === "event" ? <V2EventTimelineRow row={row} /> : null}
       {row.kind === "lamp-transcripts" ? <LampTranscriptTimelineRow row={row} /> : null}
+      {row.kind === "inbox-agent-exchange" ? <InboxAgentExchangeTimelineRow row={row} /> : null}
     </div>
   );
 });
