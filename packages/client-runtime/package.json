@@ -4,6 +4,10 @@
   "type": "module",
   "exports": {
     "./read-aloud": "./src/readAloud.ts",
+    "./inbox-agent-turns": {
+      "types": "./src/inboxAgentTurns.ts",
+      "default": "./src/inboxAgentTurns.ts"
+    },
     "./navigation-entries": {
       "types": "./src/navigationEntries.ts",
       "default": "./src/navigationEntries.ts"

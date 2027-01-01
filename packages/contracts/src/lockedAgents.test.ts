@@ -64,6 +64,9 @@ describe("lockedAgents", () => {
     ["inbox_forward", "voice", false],
     ["board_message", null, true],
     ["board_message", "inbox", false],
+    ["send_to_user", "inbox", true],
+    ["send_to_user", "voice", false],
+    ["send_to_user", null, true],
   ] as const)("lets %s through for %s: %s", (tool, kind, allowed) => {
     expect(lockedAgentToolAllowed(tool, kind)).toBe(allowed);
   });
@@ -83,6 +86,7 @@ describe("lockedAgents", () => {
       "memory_propose",
       "memory_withdraw",
       "inbox_forward",
+      "send_to_user",
     ]);
   });
 

@@ -23,6 +23,7 @@ import {
 } from "@t3tools/client-runtime/user-message";
 import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import type { LampTranscriptRow } from "../lamp/lampTranscript.logic";
+import type { InboxAgentExchangeRow } from "../inboxAgent/inboxAgentTurns.logic";
 import { addForkRetainedAssistantReplyEntryIds } from "./retainedAssistantReplies.logic";
 import { isLaunchedThreadItem } from "./launchedThread.logic";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
@@ -571,6 +572,7 @@ function timelineEntryHistoryOrdinal(entry: TimelineEntry | undefined): number |
 
 type MessagesTimelineRowContent =
   | LampTranscriptRow
+  | InboxAgentExchangeRow
   | {
       kind: "worktree-setup";
       id: string;
@@ -3206,6 +3208,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
     }
 
     case "lamp-transcripts":
+    case "inbox-agent-exchange":
       return a === b;
   }
 }
