@@ -13,7 +13,6 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { questionCardsInMarkdown } from "@t3tools/shared/questionCards";
-import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, SEND_TO_USER_TOOL_NAME } from "@t3tools/shared/toolOutput";
 import * as Predicate from "effect/Predicate";
 
@@ -160,6 +159,30 @@ function isActiveItemStatus(status: OrchestrationV2TurnItem["status"]): boolean 
   return status === "pending" || status === "running" || status === "waiting";
 }
 
+const INBOX_WATCHED_TOOLS = [SEND_TO_USER_TOOL_NAME, "t3_thread_send", "t3_thread_launch"] as const;
+
+type InboxWatchedTool = (typeof INBOX_WATCHED_TOOLS)[number];
+
+const TOOL_SEPARATOR_CHARS = new Set(["_", ".", ":", "/", "-", " ", "\t", "·"]);
+
+function resolveInboxWatchedTool(toolName: string | null | undefined): InboxWatchedTool | null {
+  if (!toolName) return null;
+  let normalized = toolName.trim().toLowerCase();
+  if (normalized.endsWith(" completed")) {
+    normalized = normalized.slice(0, -" completed".length).trimEnd();
+  } else if (normalized.endsWith(" complete")) {
+    normalized = normalized.slice(0, -" complete".length).trimEnd();
+  }
+  for (const name of INBOX_WATCHED_TOOLS) {
+    if (normalized === name) return name;
+    if (normalized.endsWith(name)) {
+      const prev = normalized[normalized.length - name.length - 1];
+      if (prev !== undefined && TOOL_SEPARATOR_CHARS.has(prev)) return name;
+    }
+  }
+  return null;
+}
+
 /** Classifies a turn item as active, escalating to the user, an outbound agent action, or quiet. */
 export function classifyInboxTurnItem(item: OrchestrationV2TurnItem): InboxTurnItemClassification {
   switch (item.type) {
@@ -180,7 +203,7 @@ export function classifyInboxTurnItem(item: OrchestrationV2TurnItem): InboxTurnI
     case "checkpoint":
       return { kind: "quiet" };
     case "dynamic_tool": {
-      const toolId = resolveT3McpToolId(item.toolName);
+      const toolId = resolveInboxWatchedTool(item.toolName);
       if (toolId === SEND_TO_USER_TOOL_NAME || isMemoryProposeToolName(item.toolName)) {
         return { kind: "escalation" };
       }
@@ -193,7 +216,7 @@ export function classifyInboxTurnItem(item: OrchestrationV2TurnItem): InboxTurnI
         ) {
           return { kind: "escalation" };
         }
-        const output = compactDynamicToolOutput(item.output, item.toolName);
+        const output = compactDynamicToolOutput(item.output);
         if (output?.isError === true) return { kind: "escalation" };
         const args = unwrapToolInput(item.input);
         if (toolId === "t3_thread_send") {
