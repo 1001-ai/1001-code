@@ -105,6 +105,7 @@ it("gives an Inbox thread its own tools, its own prompt with the project memory,
     "mcp__t3-code__memory_propose",
     "mcp__t3-code__memory_withdraw",
     "mcp__t3-code__inbox_forward",
+    "mcp__t3-code__send_to_user",
   ]);
   for (const tool of ["Bash", "Edit", "Write", "Read", "NotebookEdit", "Task", "WebFetch"]) {
     expect(locked.disallowedTools).toContain(tool);
