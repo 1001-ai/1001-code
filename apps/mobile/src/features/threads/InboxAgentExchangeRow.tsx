@@ -4,11 +4,18 @@ import {
   collapseInboxAgentThreadFeed,
   formatInboxAgentExchangeLabel,
 } from "@t3tools/client-runtime/inbox-agent-turns";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type {
   ThreadFeedEntry,
   ThreadFeedLatestRun,
 } from "@t3tools/client-runtime/work-log/thread-feed";
-import { isInboxThreadShell, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import {
+  isInboxThreadShell,
+  type EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  type ThreadId,
+} from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { useSyncExternalStore } from "react";
 import { Pressable, View, type ColorValue } from "react-native";
 
@@ -18,6 +25,9 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { environmentThreadShells } from "../../state/threads";
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
+const NULL_SHELL_ATOM: Atom.Atom<EnvironmentThreadShell | null> = Atom.make(null);
+const EMPTY_THREAD_INDEX_ATOM: Atom.Atom<ReadonlyMap<ThreadId, OrchestrationV2ThreadShell>> =
+  Atom.make(new Map());
 const MAX_TRACKED_THREADS = 32;
 const expandedByThread = new Map<string, ReadonlySet<string>>();
 const listeners = new Set<() => void>();
@@ -51,11 +61,13 @@ export function useInboxAgentExchangeFeed(
     readonly isWorking?: boolean | undefined;
   },
 ): ReadonlyArray<ThreadFeedEntry> {
-  const shell = useAtomValue(
-    environmentThreadShells.threadShellAtom(
-      scopeThreadRef(options.environmentId, options.threadId),
-    ),
-  );
+  const shellAtom =
+    typeof environmentThreadShells?.threadShellAtom === "function"
+      ? environmentThreadShells.threadShellAtom(
+          scopeThreadRef(options.environmentId, options.threadId),
+        )
+      : NULL_SHELL_ATOM;
+  const shell = useAtomValue(shellAtom);
   const threadKey = scopedThreadKey(options.environmentId, options.threadId);
   const expandedIds = useSyncExternalStore(
     subscribe,
@@ -82,9 +94,11 @@ export function InboxAgentExchangeRow(props: {
   readonly threadId: ThreadId;
   readonly iconColor: ColorValue;
 }) {
-  const threadIndex = useAtomValue(
-    environmentThreadShells.environmentThreadIndexAtom(props.environmentId),
-  );
+  const threadIndexAtom =
+    typeof environmentThreadShells?.environmentThreadIndexAtom === "function"
+      ? environmentThreadShells.environmentThreadIndexAtom(props.environmentId)
+      : EMPTY_THREAD_INDEX_ATOM;
+  const threadIndex = useAtomValue(threadIndexAtom);
   const label = formatInboxAgentExchangeLabel(props.entry.summary, (ref) => {
     if (ref.environmentId !== undefined && ref.environmentId !== props.environmentId) return null;
     return threadIndex.get(ref.threadId)?.title ?? null;
